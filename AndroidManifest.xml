@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  只在项目根放这一处，云端打包时会和 DCloud 生成的清单合并。
+  作用：给 <application> 挂上网络安全配置，
+  让「默认禁止明文 + 直播台白名单」在系统层生效（Android 7 及以上）。
+  对应的 xml 在 nativeResources/android/res/xml/network_security_config.xml，
+  由 tools/gen-netsafe.mjs 从 utils/tv/live-data.js 生成。
+
+  注意：DCloud 基座默认权限（READ_PHONE_STATE / INSTALL_PACKAGES 等）
+  不要在这里用 tools:node="remove" 剥，实测有一半会被云端合并阶段覆盖回来；
+  统一改在 manifest.json 的 app-plus.distribute.android.excludePermissions 里配（官方推荐路径）。
+  本文件只负责 networkSecurityConfig 一件事，避免和 manifest.json 冲突。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.muse.player">
+    <application android:networkSecurityConfig="@xml/network_security_config" />
+</manifest>

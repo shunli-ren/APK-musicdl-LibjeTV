@@ -1,0 +1,1322 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>播放</title>
+<style>
+	* { -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+	html, body { margin: 0; padding: 0; background: #000; color: #e8e8ee;
+		font-family: -apple-system, "PingFang SC", "Helvetica Neue", Arial, sans-serif; }
+	.bar { display: flex; align-items: center; height: 52px; padding: 0 6px; background: #000; }
+	.bk { width: 44px; text-align: center; font-size: 30px; line-height: 44px; color: #cfd3dd; }
+	.ti { flex: 1; font-size: 14px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+	.ln { font-size: 12px; color: #7a8193; padding: 0 8px; }
+	.alt { font-size: 12px; color: #ff6a3d; border: 1px solid #3a3f4b; border-radius: 14px;
+		padding: 5px 10px; margin-right: 8px; }
+	.stage { position: relative; width: 100%; background: #000; }
+	video { display: block; width: 100%; height: 56vw; background: #000; }
+	.spin { position: absolute; left: 50%; top: 40%; width: 34px; height: 34px; margin: -17px 0 0 -17px;
+		border: 3px solid rgba(255,255,255,0.15); border-top-color: #19b3a6; border-radius: 50%;
+		animation: sp 0.9s linear infinite; display: none; }
+	.buf { position: absolute; left: 0; right: 0; top: 42%; text-align: center; font-size: 12px;
+		color: #cfd3dd; display: none; }
+	.tapwrap { position: absolute; left: 0; top: 0; right: 0; height: 56vw; display: none;
+		align-items: center; justify-content: center; background: rgba(0,0,0,0.35); }
+	.tapbtn { color: #fff; font-size: 15px; border: 1px solid rgba(255,255,255,0.5);
+		border-radius: 22px; padding: 8px 18px; }
+	@keyframes sp { to { transform: rotate(360deg); } }
+	.fs { position: absolute; right: 10px; bottom: 42px; width: 38px; height: 38px; line-height: 36px;
+		text-align: center; font-size: 18px; color: #cfd3dd; background: rgba(0,0,0,0.35);
+		border-radius: 8px; }
+	.prog { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 14px 6px; touch-action: none;
+		background: linear-gradient(to top, rgba(0,0,0,0.72), rgba(0,0,0,0)); }
+	.pbar { position: relative; height: 18px; }
+	.pbar::before { content: ''; position: absolute; left: 0; right: 0; top: 7px; height: 4px;
+		background: rgba(255,255,255,0.22); border-radius: 3px; }
+	.pbuf { position: absolute; left: 0; top: 7px; height: 4px; width: 0; border-radius: 3px;
+		background: rgba(255,255,255,0.35); }
+	.pfill { position: absolute; left: 0; top: 7px; height: 4px; width: 0; border-radius: 3px;
+		background: #ff6a3d; }
+	.pthumb { position: absolute; top: 9px; left: 0; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+		border-radius: 50%; background: #ff6a3d; box-shadow: 0 0 6px rgba(0,0,0,0.6); display: none; }
+	.prog.drag .pthumb { display: block; }
+	.prog.drag .pbar::before, .prog.drag .pbuf, .prog.drag .pfill { height: 6px; top: 6px; }
+	.ptime { display: flex; justify-content: space-between; font-size: 12px; color: #cfd3dd; margin-top: 5px; }
+	.ctrls { background: #0c0e12; border-bottom: 1px solid #1b1f27; }
+	.cline { display: flex; align-items: center; padding: 10px 12px; }
+	.lab { font-size: 12px; color: #7a8193; width: 44px; flex: none; line-height: 1.2; }
+	.chips { flex: 1; display: flex; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+	.chips::-webkit-scrollbar { display: none; }
+	.ch { flex: none; font-size: 13px; color: #cfd3dd; border: 1px solid #2c313c; border-radius: 16px;
+		padding: 5px 12px; margin-right: 8px; background: transparent; }
+	.ch.on { background: #ff6a3d; border-color: #ff6a3d; color: #fff; }
+	.vb { width: 30px; height: 30px; line-height: 28px; text-align: center; font-size: 18px; color: #cfd3dd;
+		background: transparent; border: 0; padding: 0; }
+	input[type=range] { flex: 1; height: 30px; margin: 0 4px; background: transparent; -webkit-appearance: none; }
+	input[type=range]::-webkit-slider-runnable-track { height: 3px; background: #262a34; border-radius: 2px; }
+	input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -6.5px;
+		border-radius: 50%; background: #fff; }
+	.vv { font-size: 12px; color: #cfd3dd; width: 44px; text-align: right; flex: none; }
+	/* 控制条：两排按钮，点开才展开对应面板 */
+	.crow { display: flex; padding: 10px 12px; }
+	.crow2 { display: flex; padding: 0 12px 10px; }
+	.cbtn { flex: 1; height: 38px; line-height: 36px; text-align: center; font-size: 13px;
+		color: #cfd3dd; border: 1px solid #2c313c; border-radius: 10px; background: #12151b;
+		overflow: hidden; white-space: nowrap; }
+	.crow .cbtn, .crow2 .cbtn { margin-right: 8px; }
+	.crow .cbtn:last-child, .crow2 .cbtn:last-child { margin-right: 0; }
+	.cbtn b { font-weight: 500; color: #ff6a3d; margin-left: 3px; }
+	.cbtn.on { border-color: #ff6a3d; color: #fff; background: #1d1410; }
+	/* 顶部两个小按钮：选集 / 线路 */
+	.hbtn { flex: none; font-size: 12px; color: #cfd3dd; border: 1px solid #3a3f4b;
+		border-radius: 14px; padding: 5px 9px; margin-right: 6px; }
+	.hbtn.on { border-color: #ff6a3d; color: #fff; }
+	/* 选集面板 */
+	.epgrid { display: flex; flex-wrap: wrap; padding: 0 8px 10px; max-height: 186px; overflow-y: auto;
+		-webkit-overflow-scrolling: touch; }
+	.epi { width: 22.4%; margin: 0 2% 8px 0; height: 34px; line-height: 32px; text-align: center;
+		font-size: 12px; color: #cfd3dd; border: 1px solid #2c313c; border-radius: 8px; background: #12151b;
+		overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.epi.on { background: #ff6a3d; border-color: #ff6a3d; color: #fff; }
+	/* 线路 / 画质面板 */
+	.qrow { display: flex; align-items: center; padding: 10px 14px; border-top: 1px solid #1b1f27;
+		font-size: 13px; color: #cfd3dd; }
+	.qrow.on { color: #ff8a5c; }
+	.qrow .qtag { margin-left: auto; font-size: 11px; color: #7a8193; }
+	.qrow.on .qtag { color: #ff6a3d; }
+	.qhead { border-top: 0; color: #7a8193; font-size: 11px; padding: 8px 14px; }
+	/* 竖屏点一下画面：中央闪一下播放/暂停图标 */
+	.pbig { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px;
+		border-radius: 50%; background: rgba(0,0,0,0.42); color: #fff; font-size: 22px; line-height: 56px;
+		text-align: center; opacity: 0; transition: opacity 0.22s; pointer-events: none; z-index: 4; }
+	.pbig.show { opacity: 1; }
+	/* 拖动进度时中间的大号时间 */
+	.dtip { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%);
+		background: rgba(0,0,0,0.74); color: #fff; font-size: 21px; letter-spacing: 0.5px;
+		padding: 10px 18px; border-radius: 10px; opacity: 0; pointer-events: none;
+		transition: opacity 0.15s; z-index: 100002; }
+	.dtip.show { opacity: 1; }
+	body.fsopen .dtip { transform: translate(-50%, -50%) rotate(-90deg); }
+	.panel { display: none; }
+	.panel.show { display: flex; align-items: center; padding: 0 12px 10px; }
+	#ratePanel { display: none; }
+	#ratePanel.show { display: block; padding: 0 0 10px; }
+	#ratePanel .chips { padding: 0 12px; }
+	/* 选集 / 线路面板是纵向列表，不能被 .panel 的 flex 排成一行 */
+	#epsPanel.show, #qPanel.show { display: block; padding: 0 0 8px; }
+	/* 自绘全屏：横过来铺满整块屏。尺寸交给 CSS（vh/vw），状态栏变化时浏览器会自己重算 */
+	.stage.fsm { position: fixed; left: 50%; top: 50%; margin: 0; z-index: 99998; background: #000;
+		width: 100vh; height: 100vw; transform: translate(-50%, -50%) rotate(90deg); }
+	@media (orientation: landscape) {
+		.stage.fsm { width: 100vw; height: 100vh; transform: translate(-50%, -50%); }
+	}
+	.stage.fsm video { width: 100%; height: 100%; object-fit: cover; }
+	/* 「完整显示」：整幅画面都放进来，长屏两侧/上下留黑边 */
+	.stage.fsm video.fitc { object-fit: contain; }
+	.stage.fsm .fs { display: none; }
+	.stage.fsm .tapwrap { height: 100%; }
+	body.fsopen .bar, body.fsopen .ctrls, body.fsopen .tip { display: none; }
+	/* 退出按钮放在旋转容器内部：容器转了 90°，内部右上角正好落在视觉右下角 */
+	.fsexit { position: absolute; top: 10px; right: 10px; z-index: 5; width: 38px; height: 38px;
+		line-height: 36px; text-align: center; font-size: 17px; color: #fff; background: rgba(0,0,0,0.55);
+		border: 1px solid rgba(255,255,255,0.32); border-radius: 50%; display: none; }
+	.stage.fsm .fsexit { display: block; }
+	/* 全屏时控制条默认藏起来：点一下屏幕才出来，几秒不动自动消失 */
+	.stage.fsm .prog, .stage.fsm .fsexit { opacity: 0; pointer-events: none;
+		transition: opacity 0.18s ease; }
+	body.fsui .stage.fsm .prog, body.fsui .stage.fsm .fsexit { opacity: 1; pointer-events: auto; }
+	.tip { padding: 12px 14px; font-size: 12px; color: #7a8193; line-height: 1.7; }
+	.toast { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+		background: rgba(0,0,0,0.78); color: #fff; font-size: 13px; padding: 9px 16px; border-radius: 8px;
+		opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+</style>
+</head>
+<body>
+	<div class="bar">
+		<div class="bk" id="back">‹</div>
+		<div class="ti" id="title">播放</div>
+		<div class="ln" id="ln"></div>
+		<div class="hbtn" id="epBtn">选集</div>
+		<div class="hbtn" id="qBtn">线路</div>
+	</div>
+
+	<div class="stage">
+		<video id="v" playsinline webkit-playsinline x5-playsinline preload="auto" crossorigin="anonymous"></video>
+		<div class="spin" id="spin"></div>
+		<div class="buf" id="buf"></div>
+		<div class="tapwrap" id="tapwrap"><div class="tapbtn">▶ 点击播放</div></div>
+		<div class="pbig" id="pbig">❚❚</div>
+		<div class="fs" id="fs">⛶</div>
+		<div class="fsexit" id="fsexit">✕</div>
+		<div class="prog" id="prog">
+			<div class="pbar" id="pbar">
+				<div class="pbuf" id="pbuf"></div>
+				<div class="pfill" id="pfill"></div>
+				<div class="pthumb" id="pthumb"></div>
+			</div>
+			<div class="ptime"><span id="cur">00:00</span><span id="dur">--:--</span></div>
+		</div>
+	</div>
+
+	<div class="ctrls">
+		<div class="crow">
+			<div class="cbtn" id="playBtn">暂停</div>
+			<div class="cbtn" id="epBtn2">选集 <b id="epNow">1</b></div>
+			<div class="cbtn" id="qBtn2">线路 <b id="qNow">1</b></div>
+			<div class="cbtn" id="fitBtn">画面 <b id="fitNow">铺满</b></div>
+		</div>
+		<div class="crow2">
+			<div class="cbtn" id="rateBtn">倍速 <b id="rateNow">1.0×</b></div>
+			<div class="cbtn" id="volBtn">音量 <b id="volNow">80%</b></div>
+			<div class="cbtn" id="fsBtn2">全屏</div>
+		</div>
+		<div class="panel" id="ratePanel">
+			<div class="chips" id="chips"></div>
+		</div>
+		<div class="panel" id="volPanel">
+			<button class="vb" id="vm">−</button>
+			<input type="range" id="vol" min="0" max="100" step="5" value="80" />
+			<button class="vb" id="vp">＋</button>
+			<span class="vv" id="vt">80%</span>
+		</div>
+		<div class="panel" id="epsPanel">
+			<div class="epgrid" id="epgrid"></div>
+		</div>
+		<div class="panel" id="qPanel"></div>
+	</div>
+
+	<div class="tip" id="tip">这条线路播不动会自动换下一条；都不行就返回上一页换个资源。</div>
+	<div class="toast" id="toast"></div>
+	<div class="dtip" id="dtip"></div>
+
+<script src="./netsafe.js"></script>
+<script src="./hls.min.js"></script>
+<script src="./uni.webview.js"></script>
+<script>
+	(function () {
+		var q = {};
+		(location.search || '').replace(/^\?/, '').split('&').forEach(function (kv) {
+			if (!kv) return;
+			var i = kv.indexOf('=');
+			q[kv.slice(0, i)] = kv.slice(i + 1);
+		});
+
+		// 这个页面只负责播媒体流：链接跳转、新窗口、被顶层替换一律禁掉。
+		// 万一哪天线路地址被换成一个网页，也不会把源站页面拉进这个沙箱执行。
+		try {
+			window.open = function () { return null; };
+		} catch (e) {}
+		document.addEventListener('click', function (e) {
+			var n = e.target;
+			while (n && n !== document) {
+				if (n.tagName === 'A') {
+					e.preventDefault();
+					e.stopPropagation();
+					return;
+				}
+				n = n.parentNode;
+			}
+		}, true);
+
+		function dec(s, dflt) {
+			try { return decodeURIComponent(s || ''); } catch (e) { return dflt || ''; }
+		}
+		function parseJson(s, dflt) {
+			try {
+				var v = JSON.parse(dec(s, ''));
+				return v || dflt;
+			} catch (e) { return dflt; }
+		}
+
+		// 安全策略：这里只认「媒体地址」。
+		// 网页地址（.html/.php/分享页…）一律不进 <video>，非 https 的地址在
+		// 宿主关闭了明文流量时也不放行。规则要和 utils/tv/policy.js 保持一致。
+		var ins = q.ins === '1';
+		function ok(u) {
+			var s = String(u || '').trim();
+			if (!s) return false;
+			if (!/^https?:\/\//i.test(s)) return false;
+			// 非 https：只有内置直播台的主机放行（白名单和系统层的
+			// network_security_config.xml 同一份，见 netsafe.js）
+			if (!/^https:\/\//i.test(s) && !ins) {
+				if (!window.isClearHost || !window.isClearHost(s)) return false;
+			}
+			if (/\.(html?|php|asp|aspx|jsp)(\?|#|$)/i.test(s)) return false;
+			return true;
+		}
+
+		var rawUrls = parseJson(q.u, []).filter(function (x) { return !!x; });
+		var urls = rawUrls.filter(ok);
+		var secBlocked = rawUrls.length - urls.length;
+		var eps = parseJson(q.eps, []).filter(function (x) { return x && x.u; });
+		var ei = parseInt(q.ei || '0', 10) || 0;
+		if (eps.length && (ei < 0 || ei >= eps.length)) ei = 0;
+		var startPos = parseFloat(q.pos || '0') || 0;
+		var initVol = parseFloat(q.vol);
+		if (!isFinite(initVol) || initVol < 0 || initVol > 100) initVol = null;
+		var showName = dec(q.n, '') || '';
+		var startTitle = dec(q.t, '播放');
+		if (!urls.length && eps.length) {
+			if (ok(eps[ei].u)) urls = [eps[ei].u];
+			else secBlocked++;
+		}
+		if (!urls.length) urls = [];
+
+		// 宿主传进来的「同一集在各条线路上的地址」，用于线路 / 画质面板
+		var srcLines = parseJson(q.lq, []).filter(function (x) { return x && ok(x.u); });
+		var srcLineIdx = parseInt(q.li || '0', 10) || 0;
+
+		var RATES = [1, 1.2, 1.5, 1.8, 2, 2.2, 2.5, 2.8, 3];
+		var rate = 1;
+		var vol = 80;
+
+		// 顶部让出状态栏：web-view 是从屏幕最上沿开始画的
+		var sbh = parseFloat(q.sb || '0') || 0;
+		if (sbh > 0 && sbh < 200) document.body.style.paddingTop = sbh + 'px';
+
+		var v = document.getElementById('v');
+		// 封面当占位图：起播前先显示剧照，避免「黑屏 → 画面突然出现」的跳变感
+		var posterPic = dec(q.pic, '');
+		if (posterPic && /^https?:\/\//i.test(posterPic)) {
+			v.setAttribute('poster', posterPic);
+			v.style.background = '#000 center/contain no-repeat';
+		}
+		var spin = document.getElementById('spin');
+		var bufEl = document.getElementById('buf');
+		var pfill = document.getElementById('pfill');
+		var cur = document.getElementById('cur');
+		var dur = document.getElementById('dur');
+		var chips = document.getElementById('chips');
+		var volEl = document.getElementById('vol');
+		var vt = document.getElementById('vt');
+		var toastEl = document.getElementById('toast');
+		var tipEl = document.getElementById('tip');
+
+		function titleOf(i) {
+			var e = eps[i];
+			if (e && e.n) return (showName || startTitle) + ' · ' + e.n;
+			return startTitle;
+		}
+		document.getElementById('title').textContent = titleOf(ei);
+		document.title = titleOf(ei);
+
+		function fmtRate(r) { return (r === 1 ? '1.0' : String(r)) + '×'; }
+
+		function toast(s) {
+			toastEl.textContent = s;
+			toastEl.style.opacity = 1;
+			clearTimeout(toast._t);
+			toast._t = setTimeout(function () { toastEl.style.opacity = 0; }, 1200);
+		}
+
+		// 上报进度给 uni 端，用于播放历史
+		function postProg() {
+			if (!window.uni || !uni.postMessage) return;
+			try {
+				uni.postMessage({
+					data: {
+						type: 'prog',
+						ei: ei,
+						pos: Math.floor(v.currentTime || 0),
+						dur: isFinite(v.duration) ? Math.floor(v.duration) : 0
+					}
+				});
+			} catch (e) {}
+		}
+
+		// 倍速 chip
+		RATES.forEach(function (r) {
+			var b = document.createElement('div');
+			b.className = 'ch';
+			b.textContent = fmtRate(r);
+			b.onclick = function () { setRate(r); };
+			b.setAttribute('data-r', r);
+			chips.appendChild(b);
+		});
+
+		function paintRate() {
+			var list = chips.children;
+			for (var i = 0; i < list.length; i++) {
+				list[i].className = parseFloat(list[i].getAttribute('data-r')) === rate ? 'ch on' : 'ch';
+			}
+			document.getElementById('rateNow').textContent = fmtRate(rate);
+		}
+
+		function setRate(r) {
+			rate = r;
+			try { v.playbackRate = r; v.defaultPlaybackRate = r; } catch (e) {}
+			paintRate();
+			toast('倍速 ' + fmtRate(r));
+		}
+
+		// Android WebView 里 <video>.volume 是「写着好玩」的：原生播放器不吃这个值，
+		// 真正出声大小只能动系统媒体音量，这件事交给宿主页面（pages/tv/player.vue）做。
+
+		var postVolAt = 0;
+		var volPendTimer = 0;
+		function pushVol() {
+			try { uni.postMessage({ data: { type: 'vol', v: vol } }); } catch (e) {}
+		}
+		function postVol() {
+			// 拖动时别每 1px 就发一次，但最后一次必须发出去，否则松手后系统音量会停在中间值
+			var now = Date.now();
+			if (now - postVolAt > 150) {
+				postVolAt = now;
+				pushVol();
+				return;
+			}
+			clearTimeout(volPendTimer);
+			volPendTimer = setTimeout(function () {
+				postVolAt = Date.now();
+				pushVol();
+			}, 160);
+		}
+		function setVol(p) {
+			vol = Math.max(0, Math.min(100, p));
+			try { v.volume = vol / 100; v.muted = vol === 0; } catch (e) {}
+			// 真正出声的大小交给宿主页面去改系统媒体音量（webview 里的 video.volume 在这台机器上不生效，
+			// 而 webview 里直接调 plus.device.setVolume 会把铃声、通知一起拉上去，所以只发消息）
+			postVol();
+			volEl.value = vol;
+			vt.textContent = vol + '%';
+			document.getElementById('volNow').textContent = vol + '%';
+		}
+
+		// 倍速 / 音量折叠：默认都收起，点哪个展开哪个
+		var rateBtn = document.getElementById('rateBtn');
+		var volBtn = document.getElementById('volBtn');
+		var ratePanel = document.getElementById('ratePanel');
+		var volPanel = document.getElementById('volPanel');
+		rateBtn.onclick = function () {
+			var open = ratePanel.classList.contains('show');
+			ratePanel.classList.toggle('show', !open);
+			volPanel.classList.remove('show');
+			rateBtn.classList.toggle('on', !open);
+			volBtn.classList.remove('on');
+		};
+		volBtn.onclick = function () {
+			var open = volPanel.classList.contains('show');
+			volPanel.classList.toggle('show', !open);
+			ratePanel.classList.remove('show');
+			volBtn.classList.toggle('on', !open);
+			rateBtn.classList.remove('on');
+		};
+
+		volEl.oninput = function () { setVol(parseInt(volEl.value, 10)); };
+		document.getElementById('vm').onclick = function () { setVol(vol - 10); };
+		document.getElementById('vp').onclick = function () { setVol(vol + 10); };
+
+		// 自绘全屏：把 stage 固定到屏幕中央再旋转 90°，横过来铺满整块屏。
+		// 老内核调 webkitEnterFullscreen 会进入原生播放器——没有控制条也没有退出按钮，
+		// 所以这里干脆不用原生全屏，自己画一层，右下角给退出。
+		var stageEl = document.querySelector('.stage');
+		var fsOn = false;
+
+		function layoutFs() {
+			// 尺寸交给 CSS（.stage.fsm 用 100vh/100vw + 方向媒体查询），
+			// 这里只在方向切换后把行内样式清掉，免得覆盖 CSS 规则
+			if (!fsOn) return;
+			stageEl.style.width = '';
+			stageEl.style.height = '';
+			stageEl.style.transform = '';
+		}
+
+		var fsUiTimer = 0;
+		function showFsUi() {
+			if (!fsOn) return;
+			document.body.classList.add('fsui');
+			clearTimeout(fsUiTimer);
+			fsUiTimer = setTimeout(hideFsUi, 3500);
+		}
+		function hideFsUi() {
+			clearTimeout(fsUiTimer);
+			document.body.classList.remove('fsui');
+		}
+
+		function enterFs() {
+			fsOn = true;
+			document.body.classList.add('fsopen');
+			stageEl.classList.add('fsm');
+			layoutFs();
+			try { uni.postMessage({ data: { type: 'fs', on: true } }); } catch (e) {}
+			showFsUi();
+			toast('全屏中，点屏幕显示控制条');
+		}
+
+		function exitFs() {
+			fsOn = false;
+			hideFsUi();
+			document.body.classList.remove('fsopen');
+			stageEl.classList.remove('fsm');
+			stageEl.style.transform = '';
+			stageEl.style.width = '';
+			stageEl.style.height = '';
+			try { uni.postMessage({ data: { type: 'fs', on: false } }); } catch (e) {}
+		}
+
+		// 轻点屏幕：全屏显隐控制条，竖屏 播放/暂停；长按 650ms 切换画面模式（铺满 / 完整）
+		var tapX = 0;
+		var tapY = 0;
+		var tapAt = 0;
+		var tapValid = false;
+		var lpTimer = 0;
+		var lpFired = false;
+		stageEl.addEventListener('touchstart', function (ev) {
+			var t = ev.changedTouches && ev.changedTouches[0];
+			if (!t) return;
+			tapX = t.clientX;
+			tapY = t.clientY;
+			tapAt = Date.now();
+			tapValid = true;
+			lpFired = false;
+			clearTimeout(lpTimer);
+			lpTimer = setTimeout(function () {
+				if (Math.abs(endX - tapX) + Math.abs(endY - tapY) > 20) return;
+				if (Date.now() - lastTouchAt < 600) return;
+				lpFired = true;
+				setFit(!fitContain);
+			}, 650);
+		}, true);
+
+		function toggleFsUi() {
+			if (document.body.classList.contains('fsui')) hideFsUi();
+			else showFsUi();
+		}
+
+		// 用 click 做切换：老内核在 rotate 过的层里 touchend 判定不稳，click 更可靠
+		// 注意：这类老内核里 click / ev.target 在旋转容器内都不可信，只认 touchstart 记下的坐标
+		var endX = 0;
+		var endY = 0;
+		document.addEventListener('touchend', function (ev) {
+			var t = ev.changedTouches && ev.changedTouches[0];
+			if (!t) return;
+			endX = t.clientX;
+			endY = t.clientY;
+		}, true);
+
+		var lastToggleAt = 0;
+		function tapToggle() {
+			// 一次点击可能同时合成 touchend 和 click，450ms 内只认一次
+			var n = Date.now();
+			if (n - lastToggleAt < 450) return;
+			lastToggleAt = n;
+			toggleFsUi();
+		}
+		function nearBar(x, y) {
+			// 全屏旋转后 getBoundingClientRect 在这台老内核上不可信（会返回整屏 AABB），
+			// 所以只按「视觉左侧那条竖进度条」的固定宽度算热区
+			if (fsOn) return x < 42;
+			var rb = pbarEl.getBoundingClientRect();
+			return x >= rb.left - 30 && x <= rb.right + 30 && y >= rb.top - 30 && y <= rb.bottom + 30;
+		}
+		function tapOk() {
+			if (!fsOn || dragging) return false;
+			if (Date.now() - lastTouchAt < 400) return false;
+			if (Date.now() - tapAt > 700) return false;
+			if (Math.abs(endX - tapX) + Math.abs(endY - tapY) > 26) return false;
+			if (nearBar(tapX, tapY)) return false;
+			return true;
+		}
+		// 竖屏轻点画面：暂停 / 播放（不能误判到底部进度条和右下角全屏按钮）
+		function tapOkVert() {
+			if (Date.now() - lastTouchAt < 400) return false;
+			if (Date.now() - tapAt > 700) return false;
+			if (Math.abs(endX - tapX) + Math.abs(endY - tapY) > 26) return false;
+			var top = stageEl.getBoundingClientRect().top;
+			if (tapY < top - 4 || tapY > top + stageEl.offsetHeight + 4) return false;
+			var rb = pbarEl.getBoundingClientRect();
+			if (tapY >= rb.top - 34) return false;
+			var fr = document.getElementById('fs').getBoundingClientRect();
+			if (tapX >= fr.left - 10 && tapX <= fr.right + 10 && tapY >= fr.top - 10 && tapY <= fr.bottom + 10) return false;
+			return true;
+		}
+		// 双通道：touchend 和 click 哪个先到用哪个，另一路被 450ms 去抖吃掉
+		document.addEventListener('touchend', function () {
+			clearTimeout(lpTimer);
+			if (!tapValid) return;
+			tapValid = false;
+			if (lpFired) { lpFired = false; return; }
+			if (fsOn) {
+				if (tapOk()) tapToggle();
+				return;
+			}
+			if (!tapOkVert()) return;
+			// 还没起播时那一层「点击播放」自己会处理，别在这里又暂停回去
+			if (tapwrap.style.display !== 'none') return;
+			togglePlay();
+		}, true);
+		document.addEventListener('click', function () {
+			if (!fsOn) return;
+			tapValid = false;
+			if (tapOk()) tapToggle();
+		});
+		// 手指一动就取消长按
+		document.addEventListener('touchmove', function () {
+			clearTimeout(lpTimer);
+		}, true);
+
+		document.getElementById('fs').onclick = enterFs;
+		document.getElementById('fsexit').onclick = exitFs;
+
+		// 老内核在 rotate 过的容器里 hit-test 不可靠，退出按钮经常点不到。
+		// 这里直接按视口坐标判断：全屏时点在屏幕右下角就退出，绕开 DOM 命中。
+		function onDocTouch(ev) {
+			if (!fsOn) return;
+			var t = ev.changedTouches && ev.changedTouches[0];
+			if (!t) return;
+			var W = window.innerWidth;
+			var H = window.innerHeight;
+			// 右下角热区 60 CSS px（物理约 180），比 ✕ 按钮本身大一圈，横握也好点
+			if (t.clientX >= W - 60 && t.clientY >= H - 60) {
+				try { ev.preventDefault(); ev.stopPropagation(); } catch (e) {}
+				exitFs();
+			}
+		}
+		document.addEventListener('touchstart', onDocTouch, true);
+		window.addEventListener('resize', layoutFs);
+		window.addEventListener('orientationchange', function () {
+			setTimeout(layoutFs, 300);
+		});
+
+		document.getElementById('back').onclick = function () {
+			postProg();
+			try { uni.postMessage({ data: { type: 'back' } }); } catch (e) {}
+			try { if (window.plus) plus.webview.currentWebview().close(); } catch (e) {}
+		};
+
+		// ---------- 播放 / 暂停 ----------
+		var playBtn = document.getElementById('playBtn');
+		var pbig = document.getElementById('pbig');
+		var pbigT = 0;
+		function paintPlay() {
+			playBtn.textContent = v.paused ? '播放' : '暂停';
+		}
+		function flashBig(txt) {
+			pbig.textContent = txt;
+			pbig.classList.add('show');
+			clearTimeout(pbigT);
+			pbigT = setTimeout(function () { pbig.classList.remove('show'); }, 620);
+		}
+		// 用户主动暂停的标记：自动暂停恢复看门狗要认这个，别跟用户对着干
+		var userPaused = false;
+		function togglePlay() {
+			if (v.paused) {
+				userPaused = false;
+				try { v.play(); } catch (e) {}
+				flashBig('▶');
+			} else {
+				userPaused = true;
+				try { v.pause(); } catch (e) {}
+				flashBig('❚❚');
+			}
+			setTimeout(paintPlay, 80);
+		}
+		playBtn.onclick = togglePlay;
+		v.addEventListener('play', paintPlay);
+		v.addEventListener('pause', paintPlay);
+		v.addEventListener('canplay', paintPlay);
+
+		// ---------- 画面：铺满 / 完整 ----------
+		// 16:9 的视频放在 20:9 的竖屏上，全屏「铺满」必然上下被裁；
+		// 给个一键切换，要求看全画面的人用「完整」模式
+		var fitContain = false;
+		function setFit(contain, quiet) {
+			fitContain = !!contain;
+			if (fitContain) v.classList.add('fitc');
+			else v.classList.remove('fitc');
+			document.getElementById('fitNow').textContent = fitContain ? '完整' : '铺满';
+			document.getElementById('fitBtn').classList.toggle('on', fitContain);
+			if (!quiet) toast(fitContain ? '画面：完整显示（可能留黑边）' : '画面：铺满屏幕');
+		}
+		document.getElementById('fitBtn').onclick = function () { setFit(!fitContain); };
+
+		// ---------- 折叠面板（同时只开一个） ----------
+		var PANELS = ['ratePanel', 'volPanel', 'epsPanel', 'qPanel'];
+		var PANELBTNS = ['rateBtn', 'volBtn', 'epBtn', 'epBtn2', 'qBtn', 'qBtn2'];
+		function hidePanels() {
+			PANELS.forEach(function (id) { document.getElementById(id).classList.remove('show'); });
+			PANELBTNS.forEach(function (id) {
+				var el = document.getElementById(id);
+				if (el) el.classList.remove('on');
+			});
+		}
+		function togglePanel(id, btnIds) {
+			var el = document.getElementById(id);
+			var wasOn = el.classList.contains('show');
+			hidePanels();
+			if (wasOn) return;
+			el.classList.add('show');
+			(btnIds || []).forEach(function (b) {
+				var x = document.getElementById(b);
+				if (x) x.classList.add('on');
+			});
+		}
+
+		// ---------- 选集 ----------
+		function esc(s) {
+			return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+		}
+		function paintEps() {
+			var grid = document.getElementById('epgrid');
+			if (!eps.length) {
+				grid.innerHTML = '<div style="padding:12px 6px;color:#7a8193;font-size:12px">这个源没给剧集列表，返回上一页换个资源试试</div>';
+				document.getElementById('epNow').textContent = '-';
+				return;
+			}
+			var html = '';
+			for (var i = 0; i < eps.length; i++) {
+				html += '<div class="epi' + (i === ei ? ' on' : '') + '">' +
+					esc(eps[i].n || ('第' + (i + 1) + '集')) + '</div>';
+			}
+			grid.innerHTML = html;
+			// 直接绑在每一项上：老内核里 ev.target 在滚动容器内不可靠
+			for (var k = 0; k < grid.children.length; k++) {
+				(function (idx) {
+					grid.children[idx].onclick = function () { pickEp(idx); };
+				})(k);
+			}
+			document.getElementById('epNow').textContent = (ei + 1) + '/' + eps.length;
+		}
+		function pickEp(i) {
+			hidePanels();
+			if (i === ei) { toast('已经是这一集'); return; }
+			setEp(i);
+			paintEps();
+			toast('播放 ' + ((eps[i] && eps[i].n) || ('第' + (i + 1) + '集')));
+		}
+
+		// ---------- 线路 / 画质 ----------
+		function qualLabel(u, name) {
+			var s = (name || '') + ' ' + (u || '');
+			var m = /(2160|1080|720|540|480|360)[pP]/.exec(s);
+			if (m) return m[1] + 'P';
+			if (/超清|蓝光|4k/i.test(s)) return '超清';
+			if (/高清|hd/i.test(s)) return '高清';
+			if (/标清|sd/i.test(s)) return '标清';
+			return '';
+		}
+		function paintQ() {
+			var box = document.getElementById('qPanel');
+			var html = '';
+			var acts = [];   // 与 .qrow 顺序一一对应，null 表示不可点
+
+			// 一、清晰度：hls 多码率就列出来，没有就说明一下
+			if (hls && hls.levels && hls.levels.length > 1) {
+				html += '<div class="qhead">清晰度（这条线路自带 ' + hls.levels.length + ' 档）</div>';
+				var autoOn = !!hls.autoLevelEnabled;
+				html += '<div class="qrow' + (autoOn ? ' on' : '') + '">自动（跟着网速走）' +
+					'<span class="qtag">' + (autoOn ? '当前' : '切换') + '</span></div>';
+				acts.push(function () { setLevelAuto(); });
+				for (var i = 0; i < hls.levels.length; i++) {
+					var lv = hls.levels[i];
+					var lb = lv.height ? (lv.height + 'P') : (Math.round((lv.bitrate || 0) / 1000) + 'K');
+					var on = !autoOn && hls.currentLevel === i;
+					html += '<div class="qrow' + (on ? ' on' : '') + '">' + lb +
+						'<span class="qtag">' + (on ? '当前' : '切换') + '</span></div>';
+					(function (idx) {
+						acts.push(function () { setLevel(idx); });
+					})(i);
+				}
+			} else {
+				html += '<div class="qhead">清晰度</div>';
+				html += '<div class="qrow">这条线路只提供一档画面</div>';
+				acts.push(null);
+			}
+
+			// 二、线路：同一集在各条线路上的地址
+			html += '<div class="qhead">线路（同一集在不同线路上的地址）</div>';
+			if (srcLines.length <= 1) {
+				html += '<div class="qrow">当前源只给了 1 条线路</div>';
+				acts.push(null);
+			} else {
+				for (var k = 0; k < srcLines.length; k++) {
+					var qb = qualLabel(srcLines[k].u, srcLines[k].n);
+					html += '<div class="qrow' + (k === srcLineIdx ? ' on' : '') + '">' +
+						esc(srcLines[k].n || ('线路' + (k + 1))) + (qb ? ' · ' + qb : '') +
+						'<span class="qtag">' + (k === srcLineIdx ? '当前' : '切换') + '</span></div>';
+					(function (idx) {
+						acts.push(function () { pickLine(idx); });
+					})(k);
+				}
+			}
+			box.innerHTML = html;
+			// 老内核里 ev.target 不可靠，逐行绑事件
+			var rows = box.querySelectorAll('.qrow');
+			for (var r = 0; r < rows.length; r++) {
+				if (acts[r]) rows[r].onclick = acts[r];
+			}
+			paintLine();
+		}
+		function setLevel(i) {
+			if (!hls || !hls.levels || !hls.levels[i]) return;
+			try {
+				hls.autoLevelCapping = -1;
+				hls.currentLevel = i;
+			} catch (e) {}
+			hidePanels();
+			var h = hls.levels[i].height;
+			toast('清晰度已切到 ' + (h ? h + 'P' : '该档'));
+		}
+		function setLevelAuto() {
+			try {
+				hls.autoLevelCapping = -1;
+				hls.loadLevel = -1;
+				hls.currentLevel = -1;
+			} catch (e) {}
+			hidePanels();
+			toast('清晰度：自动（跟着网速走）');
+		}
+		function pickLine(i) {
+			if (!srcLines[i]) return;
+			hidePanels();
+			if (i === srcLineIdx) { toast('已经是这条线路'); return; }
+			srcLineIdx = i;
+			paintQ();
+			useLineUrl(srcLines[i].u);
+		}
+		function useLineUrl(u) {
+			destroyHls();
+			tried = 0;
+			idx = 0;
+			urls = [u].concat(urls.filter(function (x) { return x !== u; }));
+			startPos = v.currentTime > 3 ? v.currentTime : (startPos > 3 ? startPos : 0);
+			seeked = false;
+			noteSeek();
+			paintLine();
+			toast('已切到' + ((srcLines[srcLineIdx] && srcLines[srcLineIdx].n) || ('线路' + (srcLineIdx + 1))));
+			load();
+		}
+
+		document.getElementById('rateBtn').onclick = function () { togglePanel('ratePanel', ['rateBtn']); };
+		document.getElementById('volBtn').onclick = function () { togglePanel('volPanel', ['volBtn']); };
+		document.getElementById('epBtn').onclick = function () { paintEps(); togglePanel('epsPanel', ['epBtn', 'epBtn2']); };
+		document.getElementById('epBtn2').onclick = function () { paintEps(); togglePanel('epsPanel', ['epBtn', 'epBtn2']); };
+		document.getElementById('qBtn').onclick = function () { paintQ(); togglePanel('qPanel', ['qBtn', 'qBtn2']); };
+		document.getElementById('qBtn2').onclick = function () { paintQ(); togglePanel('qPanel', ['qBtn', 'qBtn2']); };
+		document.getElementById('fsBtn2').onclick = enterFs;
+
+		function paintLine() {
+			var ln = document.getElementById('ln');
+			var total = srcLines.length > 1 ? srcLines.length : urls.length;
+			var now = srcLines.length > 1 ? srcLineIdx + 1 : idx + 1;
+			ln.textContent = total > 1 ? (now + '/' + total) : '';
+			document.getElementById('qNow').textContent = total > 1 ? (now + '/' + total) : String(now);
+		}
+
+		function pad(n) { return n < 10 ? '0' + n : '' + n; }
+		function fmtTime(s) {
+			if (!isFinite(s) || s < 0) return '--:--';
+			s = Math.floor(s);
+			var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+			return h > 0 ? h + ':' + pad(m) + ':' + pad(ss) : pad(m) + ':' + pad(ss);
+		}
+
+		var lastPost = 0;
+		// 进度守卫：老内核上偶尔会把进度莫名拉回 0（换线、重新 attach 媒体都会），
+		// 记下已播到的最大位置，发现异常回退就拉回来
+		var maxPos = 0;
+		var seekLock = 0;
+		function noteSeek() { seekLock = Date.now(); }
+		v.addEventListener('timeupdate', function () {
+			var d = v.duration;
+			var ct = v.currentTime || 0;
+			cur.textContent = fmtTime(ct);
+			dur.textContent = isLive ? '直播' : (isFinite(d) ? fmtTime(d) : '--:--');
+			if (!isLive && isFinite(d) && d > 0) {
+				if (!dragging) setFill(ct / d);
+			} else if (isLive) {
+				setFill(0);
+			}
+			if (Date.now() - seekLock > 6000) {
+				if (ct > maxPos) {
+					maxPos = ct;
+				} else if (maxPos - ct > 6 && maxPos > 8 && !v.seeking && !v.ended && v.readyState >= 2) {
+					seekLock = Date.now();
+					toast('进度被重置，已拉回原位置');
+					try { v.currentTime = maxPos; } catch (e) {}
+				}
+			} else if (ct > maxPos) {
+				maxPos = ct;
+			}
+			if (Date.now() - lastPost > 5000) {
+				lastPost = Date.now();
+				postProg();
+			}
+		});
+
+		var waitT = 0;
+		var startTimer = 0;
+		var stallAt = 0;
+		var stallN = 0;
+		// 是否已经拿到过数据：拿到了就说明线路是通的，只是慢，别急着换线
+		var gotData = false;
+		v.addEventListener('progress', function () { gotData = true; });
+		v.addEventListener('waiting', function () {
+			spin.style.display = 'block';
+			// 30 秒内卡 3 次就主动降到最低档，比让 ABR 慢慢猜快
+			var nowD = Date.now();
+			if (nowD - stallAt > 30000) { stallAt = nowD; stallN = 0; }
+			stallN++;
+			if (stallN === 3 && hls && !isLive) {
+				try {
+					// 只封上限让 ABR 自己降，不硬切 currentLevel：
+					// 硬切会让画面瞬间换一版分辨率，看起来就是画面跳一下
+					hls.autoLevelCapping = 0;
+					toast('网络不太稳，已降到最低清晰度');
+				} catch (e) {}
+			}
+			// 缓冲超过 1.5 秒才提示，避免刚起播时闪一下
+			waitT = setTimeout(function () {
+				if (v.readyState < 3) bufEl.textContent = '缓冲中…网络较慢，可在右下面板换条线路';
+				bufEl.style.display = 'block';
+			}, 1500);
+		});
+		v.addEventListener('playing', function () {
+			clearTimeout(waitT);
+			clearTimeout(startTimer);
+			stallN = 0;
+			spin.style.display = 'none';
+			bufEl.style.display = 'none';
+			tapwrap.style.display = 'none';
+			// 起播后把声音放开
+			if (v.muted && vol > 0) {
+				v.muted = false;
+				v.volume = vol / 100;
+			}
+		});
+		v.addEventListener('canplay', function () { spin.style.display = 'none'; });
+		v.addEventListener('pause', postProg);
+		v.addEventListener('error', function () { tryNext(); });
+
+		var seeked = false;
+		v.addEventListener('loadedmetadata', function () {
+			spin.style.display = 'none';
+			try { v.playbackRate = rate; v.volume = vol / 100; } catch (e) {}
+			// 从历史记录续播：只对第一次加载生效
+			if (!seeked && startPos > 5) {
+				var d = v.duration;
+				if (!isFinite(d) || startPos < d - 8) {
+					try { v.currentTime = startPos; } catch (e) {}
+				}
+			}
+			seeked = true;
+		});
+
+		// 一集播完自动接下一集
+		v.addEventListener('ended', function () {
+			clearTimeout(waitT);
+			spin.style.display = 'none';
+			bufEl.style.display = 'none';
+			postProg();
+			if (ei + 1 < eps.length) {
+				toast('自动播放下一集');
+				setTimeout(function () { setEp(ei + 1); }, 300);
+			} else {
+				tipEl.textContent = '已经是最后一集了。返回上一页可以换个资源或挑别的集。';
+			}
+		});
+
+		var hls = null;
+		var tried = 0;
+		var isLive = false;
+
+		function destroyHls() {
+			if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+		}
+
+		function tryNext() {
+			destroyHls();
+			if (urls.length > 1 && tried < urls.length - 1) {
+				tried++;
+				idx = (idx + 1) % urls.length;
+				// 换线要接着当前位置播，不能回到 0
+				startPos = v.currentTime > 3 ? v.currentTime : (startPos > 3 ? startPos : 0);
+				seeked = false;
+				noteSeek();
+				paintLine();
+				toast('这条线路播不了，换到第 ' + (idx + 1) + ' 条');
+				load();
+				return;
+			}
+			spin.style.display = 'none';
+			tipEl.textContent = '所有线路都播不了。返回上一页，点右上角换个资源，或者换一集试试。';
+		}
+
+		function switchLine(manual) {
+			if (urls.length < 2) return;
+			destroyHls();
+			idx = (idx + 1) % urls.length;
+			tried = 0;
+			// 手动换线同样接着当前位置播
+			startPos = v.currentTime > 3 ? v.currentTime : (startPos > 3 ? startPos : 0);
+			seeked = false;
+			noteSeek();
+			paintLine();
+			if (manual) toast('已切到第 ' + (idx + 1) + ' 条线路');
+			load();
+		}
+
+		// 切到第 i 集（自动连播走这里）
+		function setEp(i) {
+			if (!eps[i]) return;
+			if (!ok(eps[i].u)) {
+				hidePanels();
+				toast('这一集只有不加密的地址，已按安全策略拦截');
+				return;
+			}
+			ei = i;
+			urls = [eps[i].u];
+			idx = 0;
+			tried = 0;
+			seeked = true;
+			// 换集从头播，别把上一集的续播位置带过去
+			startPos = 0;
+			maxPos = 0;
+			noteSeek();
+			if (v) { try { v.currentTime = 0; } catch (e) {} }
+			document.getElementById('title').textContent = titleOf(i);
+			document.title = titleOf(i);
+			paintLine();
+			postProg();
+			load();
+		}
+
+		var idx = 0;
+
+		// 弱网优化：优先最低码率起播，且不在播放中途往上跳档，减少“看几秒就缓冲”
+		// 注意：只设 startLevel（下一片段的起播档），不碰 currentLevel。
+		// 起播时硬切 currentLevel 会让已经解出来的画面立刻换一版分辨率，肉眼就是「跳画面」。
+		function tuneLevels() {
+			if (!hls || !hls.levels || !hls.levels.length) return;
+			if (hls.levels.length < 2) return;
+			var minIdx = 0;
+			var minBw = Infinity;
+			hls.levels.forEach(function (l, i) {
+				var b = l.bitrate || 0;
+				if (b < minBw) { minBw = b; minIdx = i; }
+			});
+			try {
+				hls.startLevel = minIdx;
+				if (minBw > 0 && minBw <= 1500000) hls.autoLevelCapping = minIdx;
+			} catch (e) {}
+		}
+
+		function load() {
+			var src = urls[idx];
+			destroyHls();
+			isLive = false;
+			playTry = 0;
+			userPaused = false;
+			spin.style.display = 'block';
+			bufEl.style.display = 'none';
+			tapwrap.style.display = 'none';
+			tipEl.textContent = '这条线路播不动会自动换下一条；都不行就返回上一页换个资源。';
+			if (!src) { spin.style.display = 'none'; return; }
+			var isM3u8 = /\.m3u8(\?|$)/i.test(src);
+			// 先用静音自动播放（浏览器策略允许），起播后再把音量放回来
+			v.muted = true;
+			if (isM3u8 && window.Hls && window.Hls.isSupported()) {
+				hls = new Hls({
+					// 弱网优化：45 秒水位首帧太慢，缩到 24 秒；重试次数和饥饿容忍单独调
+					maxBufferLength: 24,
+					maxMaxBufferLength: 60,
+					maxBufferSize: 40 * 1000 * 1000,
+					backBufferLength: 20,
+					maxStarvationDelay: 4,
+					fragLoadingMaxRetry: 4,
+					fragLoadingRetryDelay: 800,
+					manifestLoadingMaxRetry: 3,
+					levelLoadingMaxRetry: 4,
+					enableWorker: false,
+					startLevel: -1,
+					capLevelToPlayerSize: true,
+					startFragPrefetch: true,
+					abrEwmaDefaultEstimate: 500000,
+					abrBandWidthFactor: 0.7,
+					abrBandWidthUpFactor: 0.5,
+					lowLatencyMode: false,
+					startPosition: startPos > 0 ? startPos : -1
+				});
+				hls.on(Hls.Events.ERROR, function (e, data) {
+					if (!data) return;
+					if (data.fatal) {
+						tryNext();
+						return;
+					}
+					// 非致命错误自己恢复，别直接换线
+					try {
+						if (data.type === Hls.ErrorTypes.NETWORK_ERROR) hls.startLoad();
+						else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) hls.recoverMediaError();
+					} catch (err) {}
+				});
+				hls.loadSource(src);
+				hls.attachMedia(v);
+				hls.on(Hls.Events.LEVEL_LOADED, function (e, d) {
+					if (d && d.details) isLive = !!d.details.live;
+				});
+				hls.on(Hls.Events.MANIFEST_PARSED, function () {
+					tuneLevels();
+					startPlay();
+					// 面板正开着的话，把刚解析出来的档位刷进去
+					if (document.getElementById('qPanel').classList.contains('show')) paintQ();
+				});
+			} else {
+				v.src = src;
+				startPlay();
+			}
+			// 起播看门狗：18 秒还没出画面才换下一条。
+			// 只要已经收到过数据（progress / 有元信息）就说明这条线路是通的，
+			// 只是网慢，此时换线会让画面从一部片子跳到另一条源的画面，反而更糟。
+			clearTimeout(startTimer);
+			startTimer = setTimeout(function () {
+				if (startPos > 5) return;
+				if (gotData || v.readyState >= 2) return;
+				if (!v.paused && v.currentTime > 0.5) return;
+				toast('这条线路起播太慢，换下一条试试');
+				tryNext();
+			}, 18000);
+		}
+
+		// 先静音起播：浏览器策略下静音才允许自动播放，起播后再把声音放开
+		var playTry = 0;
+		function startPlay() {
+			playTry++;
+			try { v.muted = true; } catch (e) {}
+			var p = v.play();
+			if (p && p.then) {
+				p.then(function () {}).catch(function (e) {
+					// 自动播放被拦：多试两次，仍失败就给个按钮
+					if (playTry < 3) {
+						setTimeout(startPlay, 500);
+						return;
+					}
+					tapwrap.style.display = 'flex';
+					spin.style.display = 'none';
+				});
+			}
+		}
+
+		tapwrap.onclick = function () {
+			tapwrap.style.display = 'none';
+			spin.style.display = 'block';
+			startPlay();
+		};
+
+		// 进度条：按住就能拖，拖动时实时跟手预览，松手才真正跳转。
+		// 老内核直接改 currentTime 到未缓冲处有时会卡住：先 seek，2.5 秒没反应再从该位置重载。
+		var progEl = document.getElementById('prog');
+		var dtip = document.getElementById('dtip');
+		var pbarEl = document.getElementById('pbar');
+		var pbufEl = document.getElementById('pbuf');
+		var pfillEl = document.getElementById('pfill');
+		var pthumbEl = document.getElementById('pthumb');
+		var dragging = false;
+		var dragT = 0;
+		var seekFallback = 0;
+		var lastTouchAt = 0;
+
+		function setFill(r) {
+			if (!isFinite(r)) r = 0;
+			if (r < 0) r = 0;
+			if (r > 1) r = 1;
+			pfillEl.style.width = (r * 100) + '%';
+			pthumbEl.style.left = (r * 100) + '%';
+		}
+
+		function ratioOf(cx, cy) {
+			var rect = pbarEl.getBoundingClientRect();
+			var r;
+			// 全屏时整块容器转了 90°，轨道方向变成竖直
+			if (fsOn && window.innerWidth < window.innerHeight) {
+				r = (cy - rect.top) / (rect.height || 1);
+			} else {
+				r = (cx - rect.left) / (rect.width || 1);
+			}
+			if (r < 0) r = 0;
+			if (r > 1) r = 1;
+			return r;
+		}
+
+		function applyDrag(cx, cy) {
+			var d = v.duration;
+			if (!isFinite(d) || d <= 0) return;
+			var r = ratioOf(cx, cy);
+			dragT = Math.min(d - 0.6, Math.max(0.5, d * r));
+			setFill(r);
+			cur.textContent = fmtTime(dragT);
+			dtip.textContent = fmtTime(dragT) + ' / ' + fmtTime(d);
+		}
+
+		function seekTo(t) {
+			noteSeek();
+			maxPos = t;
+			var needLoad = false;
+			try {
+				if (v.buffered && v.buffered.length) {
+					var be = v.buffered.end(v.buffered.length - 1);
+					needLoad = t > be + 1;
+				}
+			} catch (e) {}
+			try { v.currentTime = t; } catch (e) {}
+			if (v.paused) { userPaused = false; try { v.play(); } catch (e) {} }
+			clearTimeout(seekFallback);
+			if (needLoad) {
+				seekFallback = setTimeout(function () {
+					if (v.readyState < 2 && Math.abs((v.currentTime || 0) - t) > 2) {
+						startPos = t;
+						seeked = false;
+						load();
+					}
+				}, 2500);
+			}
+		}
+
+		function dragStart(ev) {
+			var d = v.duration;
+			if (!isFinite(d) || d <= 0) { toast('直播流不能拖动'); return; }
+			var t = (ev.changedTouches && ev.changedTouches[0]) || ev;
+			dragging = true;
+			lastTouchAt = Date.now();
+			clearTimeout(lpTimer);
+			progEl.classList.add('drag');
+			if (fsOn) {
+				// 拖动期间控制条别自动消失
+				document.body.classList.add('fsui');
+				clearTimeout(fsUiTimer);
+			}
+			applyDrag(t.clientX, t.clientY);
+			dtip.classList.add('show');
+			try { ev.preventDefault(); } catch (e) {}
+		}
+
+		function dragMove(ev) {
+			if (!dragging) return;
+			var t = (ev.changedTouches && ev.changedTouches[0]) || ev;
+			applyDrag(t.clientX, t.clientY);
+			try { ev.preventDefault(); } catch (e) {}
+		}
+
+		function dragEnd() {
+			if (!dragging) return;
+			dragging = false;
+			progEl.classList.remove('drag');
+			lastTouchAt = Date.now();
+			seekTo(dragT);
+			postProg();
+			clearTimeout(dtip._t);
+			dtip._t = setTimeout(function () { dtip.classList.remove('show'); }, 420);
+			toast('已跳到 ' + fmtTime(dragT));
+			if (fsOn) showFsUi();
+		}
+
+		// 全屏时用手指命中 prog 会被旋转容器带偏（rect 覆盖整屏，点中间也会被当成按进度条），
+		// 所以全屏统一交给下面按矩形边界的兜底判定，这里只处理竖屏
+		progEl.addEventListener('touchstart', function (ev) {
+			if (fsOn) return;
+			dragStart(ev);
+		}, false);
+		// 全屏旋转后 DOM 命中在部分老内核上会偏，全屏时补一条按视口坐标判断的兜底：
+		// 视觉左侧那条竖着的进度条，手指落在左边 110px 内就当作按住进度条
+		document.addEventListener('touchstart', function (ev) {
+			if (!fsOn || dragging) return;
+			var t = ev.changedTouches && ev.changedTouches[0];
+			if (!t) return;
+			// 视觉左侧就是进度条：这里允许在控制条隐藏时直接按住拖动（dragStart 会自动把条亮出来）
+			var rb = pbarEl.getBoundingClientRect();
+			var pad = 28;
+			var hit = fsOn ? (t.clientX < 42)
+				: (t.clientX >= rb.left - pad && t.clientX <= rb.right + pad &&
+					t.clientY >= rb.top - pad && t.clientY <= rb.bottom + pad);
+			if (hit) {
+				try { ev.preventDefault(); } catch (e) {}
+				dragStart(ev);
+			}
+		}, true);
+		// 手指滑出进度条也要继续跟手，所以 move/end 挂到 document 上
+		document.addEventListener('touchmove', dragMove, false);
+		document.addEventListener('touchend', dragEnd, false);
+		document.addEventListener('touchcancel', dragEnd, false);
+
+		// 鼠标 / 点击兜底：点哪儿跳哪儿
+		progEl.addEventListener('click', function (ev) {
+			if (Date.now() - lastTouchAt < 500) return;
+			var d = v.duration;
+			if (!isFinite(d) || d <= 0) return;
+			applyDrag(ev.clientX, ev.clientY);
+			seekTo(dragT);
+			postProg();
+		});
+
+		// 已缓冲进度（浅灰条）
+		v.addEventListener('progress', function () {
+			try {
+				var d = v.duration;
+				if (!isFinite(d) || d <= 0 || !v.buffered || !v.buffered.length) return;
+				var e = v.buffered.end(v.buffered.length - 1);
+				pbufEl.style.width = (Math.min(1, e / d) * 100) + '%';
+			} catch (e) {}
+		});
+
+		paintLine();
+		paintRate();
+		paintPlay();
+		paintEps();
+		paintQ();
+		setFit(false, true);
+		setVol(initVol !== null ? initVol : 80);
+		if (!urls.length) {
+			spin.style.display = 'none';
+			tipEl.textContent = secBlocked > 0
+				? '这 ' + secBlocked + ' 条线路都是不加密的 http 地址，已按安全策略拦截。返回上一页换条线路，或换个资源。'
+				: '这一集没有可播放的地址，返回上一页换个资源试试。';
+		} else {
+			load();
+		}
+
+		// 起播微调：部分老内核从 0 秒起播会卡在首帧（不报错、进度不走），
+		// 轻推一下 currentTime 即可正常出画。只对点播生效。
+		function nudge() {
+			if (isLive) return;
+			if (startPos > 5) return;   // 正在续播，别把进度推回开头
+			if (maxPos > 1) return;     // 已经播起来了，不用再推
+			if (v.currentTime > 0.3 || v.seeking) return;
+			if (v.readyState < 2) return;
+			try { v.currentTime = 0.3; } catch (e) {}
+		}
+		v.addEventListener('playing', function () { setTimeout(nudge, 700); });
+		v.addEventListener('loadeddata', function () { setTimeout(nudge, 1200); });
+
+		// 看门狗：老内核上视频偶尔会自己停住（被系统抢走音频焦点、或起播卡在 0 秒），
+		// 这里统一兜底——被意外暂停就拉回来，进度卡死就轻轻往前推一下。
+		// 用户自己点的暂停（userPaused）不动。
+		var wdCt = -1;
+		var wdT = Date.now();
+		setInterval(function () {
+			if (v.ended) return;
+			var ct = v.currentTime || 0;
+			if (v.paused) {
+				if (!userPaused && v.readyState >= 2) { try { v.play(); } catch (e) {} }
+				return;
+			}
+			if (ct === wdCt) {
+				if (Date.now() - wdT > 4000) {
+					var t = ct + 1;
+					try {
+						if (v.buffered && v.buffered.length) {
+							var s = v.buffered.start(v.buffered.length - 1);
+							if (t < s) t = s + 0.3;
+						}
+					} catch (e) {}
+					try { v.currentTime = t; } catch (e) {}
+					wdT = Date.now();
+				}
+			} else {
+				wdCt = ct;
+				wdT = Date.now();
+			}
+		}, 2000);
+	})();
+</script>
+</body>
+</html>

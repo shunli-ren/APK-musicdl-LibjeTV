@@ -1,0 +1,96 @@
+{
+    "name" : "Muse 音乐",
+    "appid" : "__UNI__7BD0E70",
+    "uniStatistics" : {
+        "enable" : false
+    },
+    "description" : "本地音乐播放器 + TXT/MD/EPUB 阅读器（MusePlayer）",
+    "versionName" : "2.0.0",
+    "versionCode" : "200",
+    "transformPx" : false,
+    "app-plus" : {
+        "usingComponents" : true,
+        "background" : "#0f1115",
+        "screenOrientation" : [ "portrait-primary" ],
+        "statusbar" : {
+            "immersed" : true,
+            "style" : "light",
+            "background" : "#0f1115"
+        },
+        "safearea" : {
+            "background" : "#0f1115",
+            "bottom" : {
+                "offset" : "none"
+            },
+            "left" : {
+                "offset" : "none"
+            },
+            "right" : {
+                "offset" : "none"
+            }
+        },
+        "splashscreen" : {
+            "alwaysShowBeforeRender" : true,
+            "waiting" : true,
+            "autoclose" : true,
+            "delay" : 0
+        },
+        "modules" : {
+            "VideoPlayer" : {}
+        },
+        "distribute" : {
+            "android" : {
+                "minSdkVersion" : 21,
+                "usesCleartextTraffic" : true,
+                "excludePermissions" : [
+                    "<uses-permission android:name=\"android.permission.READ_PHONE_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.INSTALL_PACKAGES\"/>",
+                    "<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"/>",
+                    "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>",
+                    "<uses-permission android:name=\"com.huawei.android.launcher.permission.CHANGE_BADGE\"/>",
+                    "<uses-permission android:name=\"com.vivo.notification.permission.BADGE_ICON\"/>",
+                    "<uses-permission android:name=\"com.asus.msa.SupplementaryDID.ACCESS\"/>"
+                ],
+                "permissions" : [
+                    "<uses-permission android:name=\"android.permission.INTERNET\"/>",
+                    "<uses-permission android:name=\"android.permission.WAKE_LOCK\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_EXTERNAL_STORAGE\"/>",
+                    "<uses-permission android:name=\"android.permission.WRITE_EXTERNAL_STORAGE\"/>",
+                    "<uses-permission android:name=\"android.permission.READ_MEDIA_AUDIO\"/>",
+                    "<uses-permission android:name=\"android.permission.MANAGE_EXTERNAL_STORAGE\"/>",
+                    "<uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\"/>"
+                ],
+                "icons" : {
+                    "hdpi" : "unpackage/res/icons/72x72.png",
+                    "xhdpi" : "unpackage/res/icons/96x96.png",
+                    "xxhdpi" : "unpackage/res/icons/144x144.png",
+                    "xxxhdpi" : "unpackage/res/icons/192x192.png"
+                },
+                "abiFilters" : [ "armeabi-v7a", "arm64-v8a" ]
+            },
+            "ios" : {
+                "dSYMs" : false
+            },
+            "sdkConfig" : {},
+            "splashscreen" : {
+                "androidStyle" : "default",
+                "android" : {}
+            }
+        }
+    },
+    "h5" : {
+        "title" : "Muse 音乐",
+        "router" : {
+            "mode" : "hash"
+        }
+    },
+    "quickapp" : {},
+    "mp-weixin" : {
+        "appid" : "",
+        "setting" : {
+            "urlCheck" : false
+        },
+        "usingComponents" : true
+    },
+    "vueVersion" : "3"
+}

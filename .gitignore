@@ -1,0 +1,26 @@
+# 构建产物与依赖
+unpackage/
+node_modules/
+*.log
+*.tmp
+
+# 签名与证书：绝不入库
+*.keystore
+*.jks
+*.p12
+*.pem
+release/muse.keystore
+
+# 本地备份与临时探测脚本（可能含第三方接口密钥）
+manifest.json.bak-*
+*.bak-*
+test_*.mjs
+_chk/
+
+# 只保留最新安装包，其余历史包不进仓库
+release/*.apk
+!release/Muse音乐_2.0.0.apk
+
+# 历史版本验证截图，只留最新
+release/1.9.4*/
+release/1.9.8*/

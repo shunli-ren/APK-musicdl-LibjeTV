@@ -1,0 +1,2064 @@
+<template>
+	<view class="root">
+		<view class="head" :style="{ height: headH + 'px', paddingTop: statusH + 'px' }">
+			<text class="title" @click="openSheet">{{ label }} ▾</text>
+			<text v-if="!list.length" class="cnt">点标题换源</text>
+			<text class="btnS" @click="openSearch">搜</text>
+			<text class="btnS" @click="openHist">历史</text>
+			<view class="spacer"></view>
+			<text class="btn" @click="goBack">‹ 返回</text>
+			<text class="btn hot" @click="reload">换一批</text>
+		</view>
+
+		<view v-if="err" class="errBox">
+			<text class="errTxt">{{ err }}</text>
+		</view>
+
+		<list ref="theList" class="stage" :pagingEnabled="true" :show-scrollbar="false" :scroll-top="listTop" @scroll="onScroll">
+			<cell v-for="(it, i) in list" :key="it.id" :style="{ height: cellH + 'px' }">
+				<view class="cell">
+					<video v-if="i === cur && it.url && !sheet && !searchOpen" ref="vcur" class="vid" :src="it.url" :autoplay="true" :controls="vc"
+						:objectFit="fit" @timeupdate="onTime" @ended="onEnded" @error="onErr" @play="onPlay"
+						@pause="playing = false"></video>
+					<image v-else-if="it.cover" class="vid" :src="it.cover" resize="cover"></image>
+					<view v-else class="vid ph">
+						<text class="phTxt">{{ loading ? '正在拉流…' : '正在取播放地址…' }}</text>
+					</view>
+
+					<!-- 透明手势层：视频是原生控件，盖一层普通 view 才能收点击；纵向滑动仍交给 list -->
+					<view class="hit" @click="onTap" @touchstart="gDown" @touchmove="gMove" @touchend="gUp"></view>
+
+					<!-- 双击点赞的爱心 -->
+					<view v-if="heartOn" class="heart"><text class="heartTxt">♥</text></view>
+
+					<!-- 亮度 / 音量浮层 -->
+					<view v-if="hudOpen" class="hud">
+						<text class="hudTxt">{{ hudLabel }}</text>
+						<view class="hudBar"><view class="hudFill" :style="{ width: hudW + 'px' }"></view></view>
+					</view>
+
+					<!-- 倍速：控制条打开时出现在控制条上方 -->
+					<view v-if="ctlOpen" class="spdRow">
+						<text v-for="r in rates" :key="r" class="spd" :class="{ spdOn: Math.abs(rate - r) < 0.01, spdDim: r > 2 }"
+							@click="setRate(r)">×{{ rLabel(r) }}</text>
+					</view>
+
+					<view v-if="ctlOpen" class="ctl">
+						<text class="ctlBtn" @click="toggle">{{ playing ? '❚❚' : '▶' }}</text>
+						<text class="t">{{ fmt(curTime) }}</text>
+						<view class="track">
+							<view class="fill" :style="{ width: pctPx + 'px' }"></view>
+							<view class="knob" :style="{ left: (pctPx > 5 ? pctPx - 5 : 0) + 'px' }"></view>
+							<!-- 透明触摸层铺满整条轨道，落在圆点或已播放的紫条上也能拖 -->
+							<view class="tHit" @touchstart="seekDown" @touchmove="seekMove" @touchend="seekUp" @touchcancel="seekUp"></view>
+						</view>
+						<text class="t">{{ fmt(duration) }}</text>
+						<text v-if="isWide" class="ctlBtn fsTxt" @click="fullscreen">⛶ 全屏</text>
+					</view>
+
+					<!-- 宽屏（16:9 一类的横版）片子常驻一个全屏按钮，控制条隐藏时也能点 -->
+					<view v-if="isWide && !ctlOpen" class="fsWrap">
+						<view class="fsFloat" @click="fullscreen">
+							<text class="fsFloatTxt">⛶ 全屏</text>
+						</view>
+					</view>
+
+					<!-- 选集：只在当前这条是多集剧集时出现，点开选集面板 -->
+					<view v-if="curEps && !sheet && !searchOpen && !histOpen && !epsOpen" class="epWrap" :style="{ bottom: (ctlOpen ? 208 : 112) + 'px' }">
+						<view class="epBtn" @click="openEps(list[cur])">
+							<text class="epBtnTxt">选集 · 共{{ curEps }}集</text>
+						</view>
+					</view>
+
+					<view class="meta" :style="{ bottom: ctlOpen ? '94px' : '0px' }">
+						<text class="author">{{ authText(it) }}</text>
+						<text class="desc">{{ it.desc }}</text>
+						<text class="stat" @click="openEps(it)">{{ statText(it) }}</text>
+					</view>
+				</view>
+			</cell>
+		</list>
+
+		<!-- 观看历史：点一条从上次停的位置接着看，长按删除单条 -->
+		<view v-if="histOpen" class="hPanel">
+			<view class="sBar" :style="{ paddingTop: statusH + 'px' }">
+				<text class="hTitle">观看历史</text>
+				<view class="spacer"></view>
+				<text v-if="history.length" class="sCancel" @click="clearHist">清空</text>
+				<text class="sCancel" @click="closeHist">关闭</text>
+			</view>
+			<view v-if="!history.length" class="sTip">
+				<text class="sTipTxt">还没有观看记录，刷几条视频就会自动记下来</text>
+			</view>
+			<list v-else class="sList" :show-scrollbar="false">
+				<cell v-for="h in history" :key="h.id + '_' + h.at">
+					<view class="sRow" @click="playHist(h)" @longpress="removeHist(h)">
+						<image v-if="h.cover" class="sCover" :src="h.cover" resize="cover"></image>
+						<view v-else class="sCover sCoverPh"><text class="sCoverTxt">{{ (h.desc || '?').slice(0, 2) }}</text></view>
+						<view class="sTxt">
+							<text class="sName" :lines="2">{{ histName(h) }}</text>
+							<text class="sSub">{{ histSub(h) }}</text>
+						</view>
+						<text class="sGo">▶</text>
+					</view>
+				</cell>
+			</list>
+			<view v-if="clearAsk" class="cMask">
+				<view class="cBox">
+					<text class="cTitle">清空观看历史</text>
+					<text class="cMsg">清空后进度也一起没了，确定吗？</text>
+					<view class="cRow">
+						<text class="cBtn" @click="clearAsk = false">取消</text>
+						<text class="cBtn cBtnOn" @click="doClearHist">清空</text>
+					</view>
+				</view>
+			</view>
+		</view>
+
+		<!-- 选集：点视频下方的「▶ 第N集 · 共N集」打开，换集从 0 开始播 -->
+		<view v-if="epsOpen" class="hPanel">
+			<view class="sBar" :style="{ paddingTop: statusH + 'px' }">
+				<text class="hTitle">选集</text>
+				<text class="hSub">{{ epsTitle }}</text>
+				<view class="spacer"></view>
+				<text class="sCancel" @click="closeEps">关闭</text>
+			</view>
+			<view class="anRow" @click="toggleAutoNext">
+				<text class="anTxt">自动连播下一集</text>
+				<view class="anSw" :class="{ anSwOn: autoNext }">
+					<view class="anDot" :style="{ left: (autoNext ? 18 : 2) + 'px' }"></view>
+				</view>
+			</view>
+			<list class="sList" :show-scrollbar="false">
+				<cell v-for="(e, i) in epsList" :key="'ep' + i">
+					<view class="sRow epRow" @click="playEp(i)">
+						<text class="epTxt" :class="{ epOn: i === epsCur }">{{ e.name }}</text>
+						<text v-if="i === epsCur" class="sGo">✓</text>
+					</view>
+				</cell>
+			</list>
+		</view>
+
+		<view v-if="sheet" class="mask" @click="closeSheet">
+			<view class="sheet">
+				<view class="sheetHead">
+					<text class="sheetTitle">选择视频源</text>
+					<text class="sheetClose" @click="closeSheet">关闭</text>
+				</view>
+				<view v-for="p in platforms" :key="p.v" class="row" @click="choose(p)">
+					<text class="icon">{{ p.icon }}</text>
+					<view class="rowTxt">
+						<text class="rowName">{{ p.t }}</text>
+						<text class="rowSub">{{ p.sub }}</text>
+					</view>
+					<text v-if="!p.ok" class="badge">未接入</text>
+					<text v-else-if="source === p.v" class="on">✓</text>
+				</view>
+			</view>
+		</view>
+
+		<!-- 搜索面板：全屏盖住列表，搜内置源（TVBox 四个资源站 + B站） -->
+		<view v-if="searchOpen" class="sPanel">
+			<view class="sBar" :style="{ paddingTop: statusH + 'px' }">
+				<view class="sBox">
+					<text class="sIco">搜</text>
+					<input class="sInput" v-model="kw" :focus="searchOpen" confirm-type="search"
+						placeholder="剧名 / 演员 / UP主，如 侯明昊" placeholder-color="#8a8f9c"
+						@confirm="doSearch" @input="onKw" />
+					<text v-if="kw" class="sClear" @click="clearKw">✕</text>
+				</view>
+				<text class="sCancel" @click="closeSearch">取消</text>
+			</view>
+
+			<view v-if="hasLast" class="sHint">
+				<text class="sHintTxt">上次那组结果还在（{{ lastLabel }}）</text>
+				<text class="sHintBtn" @click="resumeLast">继续看</text>
+			</view>
+
+			<view v-if="restored && resRows.length" class="sHint">
+				<text class="sHintTxt">上次搜索「{{ lastKw }}」· {{ resRows.length }} 条</text>
+				<text class="sHintBtn" @click="doSearch">重搜</text>
+			</view>
+
+			<view v-if="searching" class="sTip"><text class="sTipTxt">搜索中…（资源站 4 个源 + B站）</text></view>
+			<view v-else-if="!resRows.length" class="sTip">
+				<text class="sTipTxt">{{ lastKw ? '「' + lastKw + '」没搜到内容，换个词试试' : '输入关键词搜剧名 / 演员 / UP主' }}</text>
+				<view class="chips">
+					<text v-for="c in chips" :key="c" class="chip" @click="quickSearch(c)">{{ c }}</text>
+				</view>
+			</view>
+			<list v-else class="sList" :show-scrollbar="false">
+				<cell v-for="r in resRows" :key="r.id">
+					<view v-if="r.head" class="sHead"><text class="sHeadTxt">{{ r.t }}</text></view>
+					<view v-else class="sRow" @click="playResult(r.it)">
+						<image v-if="r.it.cover" class="sCover" :src="r.it.cover" resize="cover"></image>
+						<view v-else class="sCover sCoverPh"><text class="sCoverTxt">{{ r.it.desc.slice(0, 2) }}</text></view>
+						<view class="sTxt">
+							<text class="sName" :lines="2">{{ r.it.desc }}</text>
+							<text class="sSub">{{ r.it.author }}{{ r.it.sub2 ? ' · ' + r.it.sub2 : (r.it.music ? ' · ' + r.it.music : '') }}</text>
+						</view>
+						<text class="sGo">▶</text>
+					</view>
+				</cell>
+			</list>
+		</view>
+	</view>
+</template>
+
+<script>
+	import { feed as dyFeed } from '@/utils/douyin.js'
+	import { ranking as biliRanking, playUrl as biliPlay, searchVideos as biliSearch } from '@/utils/bili.js'
+	import { tvList, tvSearch, TV_SOURCES, probeM3u8 } from '@/utils/tvbox.js'
+	import { videoPlatforms } from '@/utils/libs.js'
+
+	const SEARCH_KEY = 'muse_video_search_v1'
+	const HIST_KEY = 'muse_video_history_v1'
+	const HIST_MAX = 60
+
+	// 平台列表来自「我的 → 资源库 → 视频源库」：关掉的平台不出现
+	const FALLBACK_PLATFORMS = [
+		{ v: 'douyin', t: '抖音推荐', sub: '刷抖音 · 直播 · 精选', icon: '♪', ok: true },
+		{ v: 'bili', t: 'B 站热门', sub: 'B站首页 · 热门 · 弹幕', icon: 'B', ok: true },
+		{ v: 'tvbox', t: 'TVBox', sub: 'TVBox 订阅 · 苹果CMS 资源站', icon: 'TV', ok: true }
+	]
+
+	function buildPlatforms() {
+		let list = []
+		try {
+			list = videoPlatforms().map(p => ({ v: p.key, t: p.name, sub: p.sub || '', icon: p.icon || '·', ok: p.ok !== false, why: p.why || '' }))
+		} catch (e) {}
+		return list.length ? list : FALLBACK_PLATFORMS
+	}
+
+	const PLATFORMS = buildPlatforms()
+
+	export default {
+		data() {
+			return {
+				platforms: PLATFORMS,
+				statusH: 20,
+				headH: 70,
+				cellH: 600,
+				width: 360,
+				list: [],
+				cur: 0,
+				source: 'douyin',
+				label: '抖音推荐',
+				sheet: false,
+				err: '',
+				loading: false,
+				pending: false,
+				page: 1,
+				tvIdx: 0,
+				tvKey: TV_SOURCES[0].k,
+				ctlOpen: false,
+				playing: false,
+				rate: 1,
+				rates: [1, 1.2, 1.5, 1.8, 2, 2.2, 2.5, 2.8, 3],
+				curTime: 0,
+				duration: 0,
+				// 搜索
+				searchOpen: false,
+				kw: '',
+				searching: false,
+				resRows: [],
+				lastKw: '',
+				restored: false,
+				// 播放适配 + 手势
+				fit: 'cover',
+				isWide: false,
+				ratioTxt: '',
+				vc: false,
+				liked: {},
+				heartOn: false,
+				hudOpen: false,
+				hudLabel: '',
+				hudPct: 0,
+				hudW: 0,
+				listTop: 0,
+				lightV: 0.6,
+				volV: 0.5,
+				hasLast: false,
+				lastLabel: '',
+				trackW: 0,
+				pctPx: 0,
+				chips: ['侯明昊', '庆余年', '狂飙', '繁花', '甄嬛传'],
+				// 观看历史
+				histOpen: false,
+				clearAsk: false,
+				// 选集
+				epsOpen: false,
+				epsList: [],
+				epsCur: 0,
+				epsTitle: '',
+				autoNext: true,
+				history: []
+			}
+		},
+		computed: {
+			pct() {
+				return this.duration > 0 ? Math.min(100, Math.max(0, (this.curTime / this.duration) * 100)) : 0
+			},
+			curEps() {
+				const it = this.list[this.cur]
+				return it && it.eps && it.eps.length > 1 ? it.eps.length : 0
+			}
+		},
+		onLoad() {
+			const s = uni.getSystemInfoSync()
+			this.statusH = s.statusBarHeight || 24
+			this.headH = this.statusH + 48
+			this.width = s.windowWidth || 360
+			this._dpr = s.pixelRatio || 1
+			this.cellH = Math.max(200, (s.windowHeight || 640) - this.headH)
+			try { this.liked = uni.getStorageSync('muse_video_likes') || {} } catch (e) {}
+			try {
+				const an = uni.getStorageSync('muse_video_autonext')
+				this.autoNext = (an === '' || an === null || an === undefined) ? true : !!an
+			} catch (e) {}
+			try {
+				const lg = uni.getStorageSync('muse_video_lastgroup')
+				if (lg && lg.list && lg.list.length) {
+					this.hasLast = true
+					this.lastLabel = (lg.label || '上次搜索') + ' · ' + lg.list.length + ' 条'
+				}
+			} catch (e) {}
+			try {
+				uni.getScreenBrightness({
+					success: r => { if (r && r.value) this.lightV = r.value }
+				})
+			} catch (e) {}
+			try {
+				plus.device.getVolume(v => { if (typeof v === 'number' && v > 0) this.volV = v })
+			} catch (e) {}
+			this.load(true)
+		},
+		onBackPress() {
+			// 全屏由系统原生控件接管（本页不处理）
+		},
+		onShow() {
+			// 万一还停在横屏（历史状态），掰回竖屏
+			let land = false
+			try {
+				const s = plus.screen.getCurrentSize()
+				land = s && s.width > s.height
+			} catch (e) {}
+			if (land) {
+				try { plus.screen.lock('portrait-primary') } catch (er) {}
+			}
+		},
+		onUnload() {
+			this.saveHist(true)
+			if (this._t) clearTimeout(this._t)
+			if (this._ct) clearTimeout(this._ct)
+			if (this._fsT) clearInterval(this._fsT)
+		},
+		methods: {
+			fmt(n) {
+				n = Math.max(0, Math.floor(Number(n) || 0))
+				const m = Math.floor(n / 60)
+				const s = n % 60
+				return m + ':' + (s < 10 ? '0' + s : s)
+			},
+			authText(it) {
+				const isDy = this.source === 'douyin' || (it && it.src === 'douyin')
+				return isDy ? '@' + it.author : it.author
+			},
+			statText(it) {
+				const likes = Number(it.likes) || 0
+				const cm = Number(it.comments) || 0
+				const like = likes >= 10000 ? (likes / 10000).toFixed(1) + 'w' : String(likes)
+				const liked = this.liked[String(it.id || '')] ? '♥ 已赞' : '♥ ' + like
+				const epsN = (it.eps && it.eps.length) || Number(it.epsN) || 0
+				if (this.source === 'tvbox' || it.src === 'tvbox' || epsN > 0) {
+					return '▶ ' + (it.epName || '第01集') + ' · 共 ' + (epsN || 1) + ' 集'
+				}
+				return liked + '    💬 ' + cm + (it.music ? '    ♫ ' + it.music : '')
+			},
+			vid() {
+				// nvue 里视频实例优先走 ref，拿不到再退回视频上下文
+				let r = null
+				try {
+					r = this.$refs.vcur
+					if (Array.isArray(r)) r = r[0]
+				} catch (e) {}
+				if (r && typeof r.play === 'function') return r
+				if (!this._vctx) this._vctx = uni.createVideoContext('vcur', this)
+				return this._vctx
+			},
+			openSheet() {
+				this.sheet = true
+				this.ctlOpen = false
+			},
+			closeSheet() {
+				this.sheet = false
+			},
+			openSearch() {
+				this.searchOpen = true
+				this.ctlOpen = false
+				this.err = ''
+				// 没输过关键词时，直接把上次的搜索词和结果恢复出来
+				this.restored = false
+				if (!String(this.kw || '').trim() && !this.resRows.length) {
+					try {
+						const m = uni.getStorageSync(SEARCH_KEY)
+						if (m && m.kw && m.rows && m.rows.length) {
+							this.kw = m.kw
+							this.lastKw = m.kw
+							this.resRows = m.rows
+							this.restored = true
+						}
+					} catch (e) {}
+				}
+			},
+			saveSearch() {
+				try {
+					uni.setStorageSync(SEARCH_KEY, { kw: this.lastKw, rows: this.resRows })
+				} catch (e) {}
+			},
+			saveMemoIdx(idx) {
+				if (this.source !== 'search' || !this._lastGroup) return
+				try {
+					this._lastGroup.idx = idx
+					uni.setStorageSync('muse_video_lastgroup', this._lastGroup)
+				} catch (e) {}
+			},
+			// ---------- 观看历史 ----------
+			readHist() {
+				let arr = null
+				try { arr = uni.getStorageSync(HIST_KEY) } catch (e) {}
+				if (!Array.isArray(arr)) return []
+				return arr.filter(h => h && h.desc)
+			},
+			writeHist(arr) {
+				try { uni.setStorageSync(HIST_KEY, arr.slice(0, HIST_MAX)) } catch (e) {}
+			},
+			// 记一条进度（onTime 里节流调用，切条/退出时强制刷一次）
+			saveHist(force) {
+				const it = this.list[this.cur]
+				if (!it || !it.desc) return
+				const t = Math.floor(this.curTime || 0)
+				const d = Math.floor(this.duration || 0)
+				// 没真正播过（时长和时间都拿不到）的不记，免得攒一堆「未开始」
+				if (t < 3) return
+				const srcKey = it.src || (it.group === 'tvbox' ? 'tvbox' : this.source)
+				// 剧集多的（剧集站）把整张选集表一起存下来，从历史续上还能切集
+				let epsArr = null
+				if (it.eps && it.eps.length > 1) {
+					epsArr = it.eps.slice(0, 200).map(e => [e.name, e.url])
+				}
+				const rec = {
+					id: String(it.id || it.desc),
+					desc: it.desc,
+					author: it.author || '',
+					cover: it.cover || '',
+					url: it.url || '',
+					bvid: it.bvid || '',
+					cid: it.cid || '',
+					epName: it.epName || '',
+					epIdx: Number(it.epIdx) || 0,
+					epsArr: epsArr,
+					eps: (it.eps && it.eps.length) || Number(it.epsN) || 0,
+					likes: Number(it.likes) || 0,
+					comments: Number(it.comments) || 0,
+					music: it.music || '',
+					group: it.group || '',
+					source: srcKey,
+					t: d > 0 && t >= d - 8 ? 0 : t,
+					d: d,
+					at: Date.now()
+				}
+				const arr = this.readHist().filter(h => h.id !== rec.id)
+				arr.unshift(rec)
+				this.writeHist(arr)
+				if (this.histOpen) this.history = arr.slice(0, HIST_MAX)
+			},
+			histName(h) {
+				// nvue 里 text 的 lines 有时不生效，直接把标题截断，避免一条记录撑满整屏
+				const s = String((h && h.desc) || '')
+				return s.length > 34 ? s.slice(0, 34) + '…' : s
+			},
+			histSub(h) {				const parts = []
+				if (h.d === 1) parts.push('单条视频')
+				if (h.eps > 1) parts.push((h.epName || '第01集') + ' · 共 ' + h.eps + ' 集')
+				if (h.t > 0 && h.d > 0) parts.push('看到 ' + this.fmt(h.t) + ' / ' + this.fmt(h.d))
+				else if (h.d > 0) parts.push('未开始 · 共 ' + this.fmt(h.d))
+				else parts.push('未开始')
+				if (h.source === 'tvbox') parts.push('TVBox')
+				return parts.join(' · ')
+			},
+			openHist() {
+				this.saveHist(true)
+				this.history = this.readHist()
+				this.histOpen = true
+				this.ctlOpen = false
+				this.sheet = false
+				this.err = ''
+			},
+			closeHist() {
+				this.histOpen = false
+			},
+			removeHist(h) {
+				const arr = this.readHist().filter(x => !(x.id === h.id))
+				this.writeHist(arr)
+				this.history = arr
+			},
+			clearHist() {
+				if (!this.history.length) return
+				this.clearAsk = true
+			},
+			doClearHist() {
+				this.clearAsk = false
+				this.writeHist([])
+				this.history = []
+			},
+			playHist(h) {
+				if (!h) return
+				const eps = (h.epsArr || []).map(p => ({ name: p[0], url: p[1] }))
+				const epIdx = Math.min(Math.max(0, Number(h.epIdx) || 0), Math.max(0, eps.length - 1))
+				const it = {
+					id: h.id,
+					desc: h.desc,
+					author: h.author || '',
+					cover: h.cover || '',
+					url: eps.length ? eps[epIdx].url : (h.url || ''),
+					bvid: h.bvid || '',
+					cid: h.cid || '',
+					epName: eps.length ? eps[epIdx].name : (h.epName || ''),
+					epIdx: epIdx,
+					eps: eps.length ? eps : null,
+					epsN: Number(h.eps) || 0,
+					group: h.group || '',
+					src: h.source || '',
+					likes: Number(h.likes) || 0,
+					comments: Number(h.comments) || (h.eps || 0),
+					music: h.music || ''
+				}
+				this._resumeAt = Number(h.t) || 0
+				this.histOpen = false
+				this.searchOpen = false
+				// 先清空再赋新列表，nvue list 才会把偏移量归零
+				this.list = []
+				this.cur = 0
+				this.err = ''
+				this._noMore = true
+				this.resetTime()
+				setTimeout(() => {
+					this.list = [it]
+					this.source = 'hist'
+					this.label = '历史记录'
+					this.cur = 0
+					this.resetTime()
+					this.ensureUrl(0)
+				}, 60)
+			},
+			// ---------- 选集 ----------
+			openEps(it) {
+				if (!it || !it.eps || it.eps.length < 2) return
+				const cur = this.list[this.cur]
+				if (!cur || cur.id !== it.id) return
+				this.epsList = it.eps.map(e => ({ name: e.name, url: e.url }))
+				this.epsCur = Number(it.epIdx) || 0
+				this.epsTitle = it.desc || ''
+				this.epsOpen = true
+				this.ctlOpen = false
+			},
+			closeEps() {
+				this.epsOpen = false
+			},
+			toggleAutoNext() {
+				this.autoNext = !this.autoNext
+				try { uni.setStorageSync('muse_video_autonext', this.autoNext ? 1 : 0) } catch (e) {}
+				uni.showToast({ title: this.autoNext ? '看完自动播下一集' : '看完不再自动往下播', icon: 'none', duration: 1200 })
+			},
+			playEp(i) {
+				const it = this.list[this.cur]
+				if (!it || !it.eps || !it.eps[i]) return
+				if (i === (Number(it.epIdx) || 0) && it.url) {
+					this.epsOpen = false
+					return
+				}
+				this.saveHist(true)
+				const e = it.eps[i]
+				it.epIdx = i
+				it.epName = e.name
+				it.url = ''
+				this.list.splice(this.cur, 1, it)
+				this._resumeAt = 0
+				this.epsOpen = false
+				this.resetTime()
+				this.vc = false
+				// 先把 url 清空让 video 卸载，再赋新地址，确保换集真的重新起播
+				setTimeout(() => {
+					const cur = this.list[this.cur]
+					if (!cur) return
+					cur.url = e.url
+					this.list.splice(this.cur, 1, cur)
+					this.ensureUrl(this.cur)
+				}, 80)
+			},
+			resumeLast() {
+				let m = null
+				try { m = uni.getStorageSync('muse_video_lastgroup') } catch (e) {}
+				if (!m || !m.list || !m.list.length) {
+					this.hasLast = false
+					return
+				}
+				const arr = m.list.slice()
+				const at = Math.min(Math.max(0, Number(m.idx) || 0), arr.length - 1)
+				if (at > 0) arr.unshift(arr.splice(at, 1)[0])
+				try { uni.hideKeyboard() } catch (e) {}
+				this.searchOpen = false
+				this.kw = ''
+				this.resRows = []
+				this.list = []
+				this.cur = 0
+				this.err = ''
+				this._noMore = false
+				this.resetTime()
+				setTimeout(() => {
+					this.list = arr
+					this.source = 'search'
+					this.label = m.label || '上次搜索'
+					this._lastGroup = { kw: m.kw || '', group: m.group || 'bili', label: this.label, list: arr, idx: 0 }
+					this.cur = 0
+					this.resetTime()
+					this.ensureUrl(0)
+				}, 60)
+			},
+			closeSearch() {
+				this.searchOpen = false
+				try { uni.hideKeyboard() } catch (e) {}
+				if (this._kt) clearTimeout(this._kt)
+			},
+			clearKw() {
+				this.kw = ''
+				this.resRows = []
+				this.lastKw = ''
+			},
+			quickSearch(c) {
+				this.kw = c
+				try { uni.hideKeyboard() } catch (e) {}
+				this.doSearch()
+			},
+			onKw() {
+				if (this._kt) clearTimeout(this._kt)
+				this._kt = setTimeout(() => {
+					if (String(this.kw || '').trim()) this.doSearch()
+				}, 700)
+			},
+			async doSearch() {
+				const kw = String(this.kw || '').trim()
+				if (!kw) return
+				if (this._kt) clearTimeout(this._kt)
+				this.searching = true
+				this.lastKw = kw
+				const rows = []
+				const addHead = (key, t) => rows.push({ head: true, id: 'h-' + key, t: t })
+				// 资源站：4 个源并发，按 剧名+集数 去重
+				const tvAll = []
+				await Promise.all(TV_SOURCES.map(s => tvSearch(s.k, kw).then(list => {
+					tvAll.push.apply(tvAll, list)
+				}).catch(() => {})))
+				const seen = {}
+				const tvUniq = []
+				const q = kw.toLowerCase()
+				// 有些源不认 wd 参数（会返回最新一页），本地按 片名/主演/备注 再过滤一次
+				tvAll.forEach(v => {
+					const txt = (v.desc + ' ' + (v.actors || '') + ' ' + (v.music || '')).toLowerCase()
+					if (txt.indexOf(q) < 0 && q.length > 1) return
+					const k = v.desc + '|' + (v.eps ? v.eps.length : 0)
+					if (!seen[k]) {
+						seen[k] = 1
+						v.sub2 = (v.actors || v.music || '').slice(0, 26)
+						tvUniq.push(v)
+					}
+				})
+				if (tvUniq.length) {
+					addHead('tv', '影视资源 · ' + tvUniq.length + ' 条')
+					tvUniq.forEach(v => rows.push({ id: 'tv-' + v.id, it: Object.assign({}, v, { group: 'tvbox' }) }))
+				}
+				// B站
+				try {
+					const bl = await biliSearch(kw, 20)
+					if (bl.length) {
+						addHead('bili', 'B站视频 · ' + bl.length + ' 条')
+						bl.forEach(v => rows.push({ id: 'b-' + v.id, it: v }))
+					} else {
+						addHead('bnone', 'B站没搜到相关视频')
+					}
+				} catch (e) {
+					addHead('berr', 'B站搜索失败：' + ((e && e.message) || '未知错误'))
+				}
+				if (this.lastKw !== kw) return
+				this.resRows = rows
+				this.restored = false
+				this.searching = false
+				this.saveSearch()
+			},
+			playResult(it) {
+				if (!it) return
+				try { uni.hideKeyboard() } catch (e) {}
+				const group = it.group || 'bili'
+				const pool = []
+				this.resRows.forEach(r => {
+					if (!r.head && (r.it.group || 'bili') === group) pool.push(r.it)
+				})
+				const idx = pool.findIndex(v => v.id === it.id)
+				if (idx > 0) {
+					const one = pool.splice(idx, 1)[0]
+					pool.unshift(one)
+				}
+				const arr = pool.length ? pool : [it]
+				// 记住"上次那一组"：返回视频页可一键续上
+				this._lastGroup = { kw: this.lastKw || '', group, label: '搜索·' + (group === 'tvbox' ? '影视' : 'B站'), list: arr, idx: 0 }
+				try { uni.setStorageSync('muse_video_lastgroup', this._lastGroup) } catch (e) {}
+				this.searchOpen = false
+				this.kw = ''
+				this.resRows = []
+				// 先清空再赋新列表，nvue list 才会把偏移量归零
+				this.list = []
+				this.cur = 0
+				this.err = ''
+				this.resetTime()
+				setTimeout(() => {
+					this.list = arr
+					this.source = 'search'
+					this.label = '搜索·' + (group === 'tvbox' ? '影视' : 'B站')
+					this.cur = 0
+					this.resetTime()
+					this.ensureUrl(0)
+				}, 60)
+			},
+			onPlay() {
+				this.playing = true
+				this.err = ''
+				this.probeDur()
+				// 换条后原生播放器会回到 1.0，这里把用户选的倍率补回去
+				if (this.rate !== 1) setTimeout(() => { this.applyRate() }, 150)
+				// 从历史记录进来：起播后跳到上次停的位置
+				if (this._resumeAt > 0) {
+					const at = this._resumeAt
+					this._resumeAt = 0
+					setTimeout(() => {
+						try {
+							const v = this.vid()
+							if (v && v.seek) v.seek(at)
+							this.curTime = at
+							this.syncPct()
+						} catch (e) {}
+					}, 300)
+				}
+			},
+			onTap() {
+				// 单击延迟兑现：360ms 内又来一下就当双击，改为点赞
+				const now = Date.now()
+				if (now - (this._lastTap || 0) < 360) {
+					this._lastTap = 0
+					if (this._tapT) clearTimeout(this._tapT)
+					this.onDouble()
+					return
+				}
+				this._lastTap = now
+				if (this._tapT) clearTimeout(this._tapT)
+				this._tapT = setTimeout(() => { this.singleTap() }, 360)
+			},
+			singleTap() {
+				const it = this.list[this.cur]
+				if (!it || !it.url) return
+				// 刚拖完进度条/调过亮度，别被这一下点击又把手势的收尾当成「单击」关掉控制条
+				const t = this._gesEnd || this._gesT || 0
+				if (this._seeking || Date.now() - t < 900) return
+				// 单击只负责显示/隐藏控制条，暂停交给条上的播放键，避免「想拖进度先被暂停」
+				if (this.ctlOpen) {
+					this.ctlOpen = false
+					return
+				}
+				this.ctlOpen = true
+				// 控制条一出来就量一次轨道宽度，进度条/圆点按 px 摆放
+				setTimeout(() => { this.measureTrack() }, 60)
+				this.autoHide()
+			},
+			onDouble() {
+				const it = this.list[this.cur]
+				if (!it) return
+				// 点赞/取消点赞
+				const key = String(it.id || '')
+				const liked = !this.liked[key]
+				this.liked = Object.assign({}, this.liked, { [key]: liked })
+				try {
+					const m = uni.getStorageSync('muse_video_likes') || {}
+					if (liked) m[key] = 1
+					else delete m[key]
+					uni.setStorageSync('muse_video_likes', m)
+				} catch (e) {}
+				if (liked) {
+					this.heartOn = true
+					if (this._ht) clearTimeout(this._ht)
+					this._ht = setTimeout(() => { this.heartOn = false }, 700)
+				}
+				if (this.ctlOpen) this.ctlOpen = false
+			},
+			applyFit(w, h) {
+				const r = w / h
+				if (r >= 1.15) {
+					this.fit = 'contain'
+					this.isWide = true
+					this.ratioTxt = r >= 1.6 ? '16:9' : (r >= 1.25 ? '4:3' : '横屏')
+				} else {
+					this.fit = 'cover'
+					this.isWide = false
+					this.ratioTxt = r <= 0.62 ? '9:16' : '竖屏'
+				}
+			},
+			// 用条目自带的宽高定适配；没有就按来源推断（影视站基本都是 16:9 剧集，抖音竖屏）
+			pickFit() {
+				const it = this.list[this.cur]
+				if (!it) return
+				const w = Number(it.w || 0)
+				const h = Number(it.h || 0)
+				if (w > 0 && h > 0) {
+					this.applyFit(w, h)
+					return
+				}
+				if (this.source === 'tvbox' || String(this.label || '').indexOf('影视') >= 0) {
+					this.applyFit(1920, 1080)
+				} else if (this.source === 'douyin') {
+					this.applyFit(1080, 1920)
+				} else {
+					this.applyFit(1280, 720)
+				}
+			},
+			probeFit() {
+				const it = this.list[this.cur]
+				if (!it || !it.url) return
+				if (!uni.getVideoInfo) return
+				const key = String(it.id || '')
+				try {
+					uni.getVideoInfo({
+						src: it.url,
+						success: r => {
+							const c = this.list[this.cur]
+							if (!c || String(c.id || '') !== key) return
+							const w = Number((r && r.width) || 0)
+							const h = Number((r && r.height) || 0)
+							if (!w || !h) return
+							if (r.orientation === 'left' || r.orientation === 'right') this.applyFit(h, w)
+							else this.applyFit(w, h)
+						},
+						fail: () => {}
+					})
+				} catch (e) {}
+			},
+			onMeta(e) {
+				// 16:9 / 9:16 自动适配：横向宽屏完整显示（上下黑边），竖向铺满
+				const d = (e && e.detail) || {}
+				const w = Number(d.width || 0)
+				const h = Number(d.height || 0)
+				if (!w || !h) return
+				const r = w / h
+				if (r >= 1.15) {
+					// 16:9、4:3 这类横向画面
+					this.fit = 'contain'
+					this.isWide = true
+					this.ratioTxt = r >= 1.6 ? '16:9' : (r >= 1.25 ? '4:3' : '横屏')
+				} else {
+					// 9:16 及各类竖向画面
+					this.fit = 'cover'
+					this.isWide = false
+					this.ratioTxt = r <= 0.62 ? '9:16' : '竖屏'
+				}
+			},
+			gDown(e) {
+				const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0])
+				if (!t) return
+				this._gx = t.pageX
+				this._gy = t.pageY
+				this._gmode = ''
+				this._gdone = false
+				this._gIdx = this.cur
+			},
+			gMove(e) {
+				if (this._gmode === 'skip') return
+				const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0])
+				if (!t || this._gx == null) return
+				const dx = t.pageX - this._gx
+				const dy = t.pageY - this._gy
+				if (!this._gmode) {
+					if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return
+					// 横向为主才算亮度/音量手势；竖向直接放行给 list 翻页，避免双重响应
+					if (Math.abs(dx) > Math.abs(dy) * 1.2) {
+						// 最底下这一条是进度条的位置：这里别改成音量/亮度，直接把控制条亮出来并按位置跳转
+						if (this._gy > this.cellH - 80) {
+							this._gmode = 'band'
+							this.ctlOpen = true
+							this.measureTrack()
+							const w = this.trackW || Math.max(60, (this.width || 360) - 150)
+							const trkL = this._trkL != null ? this._trkL : 100
+							let r0 = Math.max(0, Math.min(1, (this._gx - trkL) / w))
+							this._g0 = r0
+							this._seekRatio = r0
+							if (this.duration > 0) {
+								this.curTime = r0 * this.duration
+								this.pctPx = Math.round(r0 * w)
+							}
+							this._gesT = Date.now()
+							if (this._ct) clearTimeout(this._ct)
+							return
+						}
+						this._gmode = this._gx < this.width / 2 ? 'light' : 'vol'
+						this._g0 = this._gmode === 'light' ? this.lightV : this.volV
+						this._gesT = Date.now()
+					} else {
+						// 竖向：这是要翻页，交给 list，自己不参与
+						this._gmode = 'skip'
+						return
+					}
+				}
+				if (this._gmode === 'band') {
+					const w = this.trackW || Math.max(60, (this.width || 360) - 150)
+					let r = this._g0 + dx / w
+					r = Math.max(0, Math.min(1, r))
+					if (this.duration > 0) {
+						this.curTime = r * this.duration
+						this.pctPx = Math.round(r * w)
+					}
+					this._seekRatio = r
+					this._gesT = Date.now()
+					return
+				}
+				const delta = dx / (this.width * 0.6)
+				let v = this._g0 + delta
+				v = Math.max(0.02, Math.min(1, v))
+				if (this._gmode === 'light') {
+					this.lightV = v
+					try { uni.setScreenBrightness({ value: v }) } catch (er) {}
+					this.showHud('亮度', v)
+				} else {
+					this.volV = v
+					try { plus.device.setVolume(v) } catch (er) {}
+					this.showHud('音量', v)
+				}
+			},
+			gUp() {
+				const m = this._gmode
+				this._gmode = ''
+				this._gx = null
+				this._gy = null
+				// 只有真的横划/拖过才算手势；单纯点一下要留给「点一下关掉控制条」
+				if (m && m !== 'skip') this._gesEnd = Date.now()
+				if (m === 'light' || m === 'vol') {
+					this.snapBack()
+				} else if (m === 'band') {
+					// 底部横拖：松手才真正跳转
+					if (this.duration > 0) {
+						const target = (this._seekRatio != null ? this._seekRatio : 0) * this.duration
+						this.curTime = target
+						this.syncPct()
+						try {
+							const v = this.vid()
+							if (v && v.seek) v.seek(target)
+						} catch (e) { console.log('[nv] seek err', e && e.message) }
+					}
+					this.snapBack()
+					this.autoHide()
+				}
+				// 竖向翻页完全交给 list 自己的 onScroll，这里不再插手
+			},
+			snapBack() {
+				const idx = this._gIdx != null ? this._gIdx : this.cur
+				const top = idx * this.cellH
+				// 横划时 list 被带着平移，松手后拉回原来那一条
+				this.listTop = top + 0.01
+				setTimeout(() => { this.listTop = top }, 40)
+				if (this.cur !== idx && this.list[idx]) this.cur = idx
+			},
+			showHud(label, v) {
+				this.hudLabel = label + ' ' + Math.round(v * 100) + '%'
+				this.hudPct = Math.round(v * 100)
+				this.hudW = Math.round(this.hudPct / 100 * 150)
+				this.hudOpen = true
+				if (this._hudT) clearTimeout(this._hudT)
+				this._hudT = setTimeout(() => { this.hudOpen = false }, 900)
+			},
+			autoHide() {
+				if (this._ct) clearTimeout(this._ct)
+				// 暂停时控制条常驻，和抖音一致
+				if (!this.playing) return
+				this._ct = setTimeout(() => { this.ctlOpen = false }, 8000)
+			},
+			rLabel(r) {
+				return Number.isInteger(Number(r)) ? (Number(r) + '.0') : String(r)
+			},
+			// 原生播放器（plus.video）倍率上限 2.0，更高的值会被忽略，这里统一收口
+			applyRate() {
+				const v = this.vid()
+				try {
+					if (v && typeof v.playbackRate === 'function') v.playbackRate(this.rate)
+				} catch (e) {}
+			},
+			setRate(r) {
+				const capped = r > 2 ? 2 : r
+				this.rate = capped
+				this.applyRate()
+				this.autoHide()
+				if (capped !== r) {
+					uni.showToast({ title: '本机播放器最高 2.0×，已按 ×2.0 播放', icon: 'none', duration: 2200 })
+				}
+			},
+			toggle() {
+				const v = this.vid()
+				try {
+					if (this.playing) {
+						v.pause()
+						this.playing = false
+					} else {
+						v.play()
+						this.playing = true
+					}
+				} catch (e) {}
+				this.autoHide()
+			},
+			fullscreen() {
+				// 先进系统原生全屏，再打开原生控件（全屏里点屏才会出控制条与返回箭头）
+				let ok = false
+				const v = this.vid()
+				try {
+					if (v && v.requestFullScreen) {
+						v.requestFullScreen()
+						ok = true
+					}
+				} catch (e) {}
+				if (!ok) {
+					try {
+						const c = uni.createVideoContext('vcur', this)
+						if (c && c.requestFullScreen) {
+							c.requestFullScreen()
+							ok = true
+						}
+					} catch (e) {}
+				}
+				if (!ok) {
+					uni.showToast({ title: '当前视频不支持全屏', icon: 'none' })
+					return
+				}
+				setTimeout(() => {
+					this.vc = true
+					this.watchFs()
+				}, 800)
+			},
+			// 退出全屏（屏幕回到竖屏）后把原生控件关掉，还原自绘控制条
+			watchFs() {
+				if (this._fsT) clearInterval(this._fsT)
+				let sawLand = false
+				const t0 = Date.now()
+				this._fsT = setInterval(() => {
+					let land = false
+					try {
+						const s = plus.screen.getCurrentSize()
+						land = !!s && s.width > s.height
+					} catch (e) {}
+					if (land) sawLand = true
+					const timeout = Date.now() - t0 > 30000
+					if ((sawLand && !land) || timeout) {
+						clearInterval(this._fsT)
+						this._fsT = null
+						this.vc = false
+					}
+				}, 400)
+			},
+			onTime(e) {
+				const d = e && e.detail
+				if (!d) return
+				this.curTime = Number(d.currentTime) || 0
+				if (Number(d.duration) > 0) this.duration = Number(d.duration)
+				if (!this._seeking) this.syncPct()
+				// 每 4 秒落一次观看进度，退出/切条时再强制刷
+				if (!this._histT || Date.now() - this._histT > 4000) {
+					this._histT = Date.now()
+					this.saveHist(false)
+				}
+			},
+			// m3u8（尤其 360 那种 master 套一层子清单的）原生播放器不回报时长，跑一遍清单算出来
+			probeDur() {
+				const it = this.list[this.cur]
+				if (!it || !it.url || String(it.url).indexOf('.m3u8') < 0) return
+				const u = String(it.url)
+				if (this._probed === u) return
+				this._probed = u
+				probeM3u8(u).then(r => {
+					if (!r) return
+					if (r.duration > 0 && !this.duration) this.duration = r.duration
+				}).catch(() => {})
+			},
+			// 顺手把下一条的清单也拉一遍，滑到下一条时起播快一点
+			warmNext() {
+				const nx = this.list[this.cur + 1]
+				if (!nx || !nx.url || String(nx.url).indexOf('.m3u8') < 0) return
+				probeM3u8(String(nx.url)).catch(() => {})
+			},
+			onEnded() {
+				const it = this.list[this.cur]
+				// 多集剧集：看完这集自动接下一集（可在选集面板里关掉）
+				if (this.autoNext && it && it.eps && it.eps.length > 1) {
+					const i = Number(it.epIdx) || 0
+					if (i < it.eps.length - 1) {
+						this.playEp(i + 1)
+						uni.showToast({ title: '接着播 ' + (it.eps[i + 1].name || ('第' + (i + 2) + '集')), icon: 'none', duration: 1400 })
+						return
+					}
+				}
+				if (this.cur < this.list.length - 1) {
+					this.cur = this.cur + 1
+					this.resetTime()
+					this.ensureUrl(this.cur)
+				}
+			},
+			onErr() {
+				// 换条瞬间旧视频销毁也会抛 error，1.2s 内忽略
+				if (Date.now() - (this._swAt || 0) < 1200) return
+				this.err = '这条视频加载失败，往下滑一条试试'
+			},
+			resetTime() {
+				this._swAt = Date.now()
+				this.err = ''
+				this.curTime = 0
+				this.duration = 0
+				this.playing = false
+				this.isWide = false
+				this.ratioTxt = ''
+				this.fit = 'cover'
+				setTimeout(() => { this.pickFit(); this.probeFit() }, 60)
+				// 换条后把当前条时长算出来、下一条的清单预热，别等播放器慢慢啃
+				setTimeout(() => { this.probeDur(); this.warmNext() }, 520)
+			},
+			seekDown(e) {
+				this._seeking = true
+				// 拖进度条时扣住翻页：list 会把这一下当成上滑换算条
+				this._lockH = true
+				if (this._unlockT) clearTimeout(this._unlockT)
+				this._gIdx = this.cur
+				if (this._ct) clearTimeout(this._ct)
+				// 触摸事件对象会被复用，必须当场把坐标取出来，不能丢进异步回调里再用
+				const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0])
+				const w = this.trackW || Math.max(60, (this.width || 360) - 150)
+				const x = t ? t.pageX : 0
+				let r = this.duration > 0 ? this.curTime / this.duration : 0
+				// 点轨道任意位置先跳到那，再按手指位移细调
+				if (t && x >= 0 && x <= w) {
+					r = x / w
+					this.curTime = r * this.duration
+					this.pctPx = Math.round(r * w)
+				}
+				this._sdX = x
+				this._sdRatio = Math.max(0, Math.min(1, r))
+				this._seekRatio = this._sdRatio
+				this._gesT = Date.now()
+				this.measureTrack()
+			},
+			measureTrack(cb) {
+				const fallback = () => {
+					if (!this.trackW) this.trackW = Math.max(60, (this.width || 360) - 150)
+					this.syncPct()
+					if (cb) cb()
+				}
+				try {
+					const q = uni.createSelectorQuery().in(this)
+					q.select('.track').boundingClientRect(rect => {
+						if (rect && rect.width > 0) {
+							this.trackW = rect.width
+							this._trkL = rect.left
+							this._trkR = rect.right
+						}
+						this.syncPct()
+						if (cb) cb()
+					}).exec()
+				} catch (e) {
+					fallback()
+				}
+			},
+			syncPct() {
+				const r = this.duration > 0 ? Math.max(0, Math.min(1, this.curTime / this.duration)) : 0
+				this.pctPx = Math.round(r * (this.trackW || 0))
+			},
+			seekMove(e) {
+				if (!this._seeking || !this.duration) return
+				if (this._sdX == null) return
+				const t = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0])
+				if (!t) return
+				const w = this.trackW || Math.max(60, (this.width || 360) - 150)
+				let x = t.pageX
+				let r = this._sdRatio + (x - this._sdX) / w
+				r = Math.max(0, Math.min(1, r))
+				this.curTime = r * this.duration
+				this.pctPx = Math.round(r * w)
+				this._seekRatio = r
+				this._gesT = Date.now()
+			},
+			seekUp() {
+				if (!this._seeking) return
+				this._seeking = false
+				this._gesEnd = Date.now()
+				this.snapBack()
+				if (this._seekRatio != null) {
+					const target = this._seekRatio * this.duration
+					this.curTime = target
+					this.syncPct()
+					try {
+						const v = this.vid()
+						if (v && v.seek) v.seek(target)
+					} catch (e) { console.log('[nv] seek err', e && e.message) }
+				}
+				this.autoHide()
+				// list 停下来要一点时间，等它稳定再解锁
+				if (this._unlockT) clearTimeout(this._unlockT)
+				this._unlockT = setTimeout(() => { this._lockH = false }, 450)
+			},
+
+			goBack() {
+				uni.navigateBack()
+			},
+			reload() {
+				if (this.source === 'search') {
+					this.openSearch()
+					return
+				}
+				this.load(true)
+			},
+			choose(p) {
+				if (!p.ok) {
+					uni.showToast({ title: p.why || (p.t + ' 还没接进来'), icon: 'none', duration: 2500 })
+					return
+				}
+				if (p.v === this.source) {
+					this.sheet = false
+					return
+				}
+				this.source = p.v
+				this.label = p.t
+				this.sheet = false
+				this.tvIdx = 0
+				this.cur = 0
+				this.load(true)
+			},
+			append(list) {
+				const seen = {}
+				this.list.forEach(v => { seen[v.id] = 1 })
+				let added = 0
+				list.forEach(v => {
+					if (!seen[v.id]) {
+						seen[v.id] = 1
+						this.list.push(v)
+						added++
+					}
+				})
+				return added
+			},
+			async load(reset) {
+				if (this.loading) {
+					// 排队时保留原来的语义：只有真正要求重载才 reset，追加请求不要触发整表清空
+					this._queuedReset = !!reset
+					return
+				}
+				this.loading = true
+				this.err = ''
+				if (reset) {
+					this.page = 1
+					this._noMore = false
+					this.resetTime()
+				}
+				let added = 0
+				try {
+					if (this.source === 'bili') {
+						const list = await biliRanking(30)
+						if (!list.length) throw new Error('B站热门没拉到内容')
+						this.list = list
+						this.cur = 0
+						this.ensureUrl(0)
+					} else if (this.source === 'tvbox') {
+						if (reset) {
+							this.tvKey = TV_SOURCES[this.tvIdx % TV_SOURCES.length].k
+							this.tvIdx++
+						}
+						const list = await tvList(this.tvKey, reset ? 1 : this.page)
+						if (!list.length) throw new Error('这个 TVBox 源没内容')
+						this.page++
+						if (reset) this.list = []
+						added = this.append(list)
+					} else {
+						const rounds = reset ? 3 : 1
+						const got = []
+						for (let i = 0; i < rounds; i++) {
+							const list = await dyFeed(this.page, 10)
+							this.page++
+							got.push.apply(got, list)
+						}
+						if (!got.length) throw new Error('抖音没拉到内容')
+						if (reset) this.list = []
+						added = this.append(got)
+					}
+					if (!this.list.length) this.err = '没拉到内容，点「换一批」再试'
+					else if (!this.list[this.cur].url) this.ensureUrl(this.cur)
+					if (this.list.length) {
+						this.pickFit()
+						setTimeout(() => { this.probeFit() }, 300)
+					}
+					// 追加却一条新内容都没拿到，就认为到头了，避免滑到底反复请求
+					if (!reset && added === 0 && this.source !== 'bili') this._noMore = true
+				} catch (e) {
+					this.err = (e && e.message) || '拉取内容失败'
+				} finally {
+					this.loading = false
+					if (this._queuedReset != null) {
+						const r = this._queuedReset
+						this._queuedReset = null
+						this.load(r)
+					}
+				}
+			},
+			ensureUrl(i) {
+				const it = this.list[i]
+				if (!it || it.url || !it.bvid) return
+				biliPlay(it.bvid, it.cid).then(u => {
+					if (u) {
+						it.url = u
+						this.list.splice(i, 1, it)
+					}
+				}).catch(() => {})
+			},
+			onScroll(e) {
+				const y = (e && e.contentOffset && e.contentOffset.y) || 0
+				this._lastY = y
+				if (this._t) clearTimeout(this._t)
+				this._t = setTimeout(() => {
+					// 横划拖进度/亮度音量时不要跟着换条，松手后由 snapBack 拉回
+					if (this._lockH) return
+					let idx = Math.round(Math.abs(this._lastY) / this.cellH)
+					if (idx < 0) idx = 0
+					if (idx > this.list.length - 1) idx = this.list.length - 1
+					if (idx !== this.cur) {
+						this.saveHist(true)
+						this._resumeAt = 0
+						this.cur = idx
+						this.resetTime()
+						this.ensureUrl(idx)
+						this.saveMemoIdx(idx)
+					}
+					if (idx >= this.list.length - 2 && !this.loading && !this._noMore) this.load(false)
+				}, 200)
+			}
+		}
+	}
+</script>
+
+<style>
+	.root {
+		flex: 1;
+		background-color: #0f1115;
+	}
+
+	.head {
+		flex-direction: row;
+		align-items: center;
+		padding-left: 16px;
+		padding-right: 16px;
+		background-color: #17151f;
+	}
+
+	.title {
+		font-size: 18px;
+		color: #ececf4;
+		font-weight: bold;
+	}
+
+	.cnt {
+		font-size: 12px;
+		color: #8a8f9c;
+		margin-left: 8px;
+	}
+
+	.spacer {
+		flex: 1;
+	}
+
+	.btn {
+		font-size: 13px;
+		color: #cfd2dc;
+		padding: 6px 10px;
+		margin-left: 6px;
+		border-radius: 14px;
+		background-color: #262233;
+	}
+
+	.btn.hot {
+		color: #ffffff;
+		background-color: #4b3fd0;
+	}
+
+	.errBox {
+		padding: 8px 16px;
+		background-color: #3a1d24;
+	}
+
+	.errTxt {
+		font-size: 12px;
+		color: #ff9aa2;
+	}
+
+	.stage {
+		flex: 1;
+	}
+
+	.cell {
+		flex: 1;
+		background-color: #000000;
+	}
+
+	.vid {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+	}
+
+	.vid.ph {
+		align-items: center;
+		justify-content: center;
+		background-color: #14161d;
+	}
+
+	.phTxt {
+		font-size: 13px;
+		color: #8a8f9c;
+	}
+
+	.hit {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+	}
+
+	.spdRow {
+		position: absolute;
+		left: 6px;
+		right: 6px;
+		bottom: 56px;
+		height: 34px;
+		flex-direction: row;
+		align-items: center;
+		background-color: rgba(0, 0, 0, 0.86);
+		border-radius: 17px;
+		padding-left: 4px;
+		padding-right: 4px;
+	}
+
+	.spd {
+		flex: 1;
+		height: 26px;
+		line-height: 26px;
+		text-align: center;
+		font-size: 11px;
+		color: #cfd2dc;
+		border-radius: 13px;
+	}
+
+	.spdOn {
+		color: #ffffff;
+		background-color: rgba(140, 110, 255, 0.85);
+	}
+
+	.spdDim {
+		color: #8a8f9c;
+	}
+
+	.ctl {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		height: 54px;
+		flex-direction: row;
+		align-items: center;
+		padding-left: 14px;
+		padding-right: 14px;
+		background-color: rgba(0, 0, 0, 0.72);
+	}
+
+	.ctlBtn {
+		font-size: 15px;
+		color: #ffffff;
+		width: 34px;
+		text-align: center;
+	}
+
+	.fsTxt {
+		width: 56px;
+		font-size: 12px;
+		color: #cfd2dc;
+	}
+
+	.fsWrap {
+		position: absolute;
+		left: 0;
+		right: 0;
+		bottom: 112px;
+		height: 36px;
+		flex-direction: row;
+		justify-content: flex-end;
+		align-items: center;
+		padding-right: 12px;
+	}
+
+	.fsFloat {
+		width: 84px;
+		height: 32px;
+		border-radius: 16px;
+		background-color: rgba(0, 0, 0, 0.6);
+		flex-direction: row;
+		justify-content: center;
+		align-items: center;
+	}
+
+	.fsFloatTxt {
+		font-size: 12px;
+		color: #ffffff;
+	}
+
+	.t {
+		font-size: 12px;
+		color: #d6d9e2;
+		width: 48px;
+		text-align: center;
+	}
+
+	.track {
+		flex: 1;
+		height: 26px;
+		position: relative;
+		justify-content: center;
+		margin-left: 4px;
+		margin-right: 4px;
+	}
+
+	.tHit {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+	}
+
+	.fill {
+		position: absolute;
+		left: 0;
+		top: 11px;
+		height: 3px;
+		background-color: #7d6bff;
+		border-radius: 2px;
+	}
+
+	.knob {
+		position: absolute;
+		top: 8px;
+		width: 10px;
+		height: 10px;
+		border-radius: 5px;
+		background-color: #ffffff;
+	}
+
+	.epWrap {
+		position: absolute;
+		left: 12px;
+		flex-direction: row;
+	}
+
+	.epBtn {
+		background-color: rgba(0, 0, 0, 0.55);
+		border-radius: 14px;
+		padding: 6px 12px;
+		border-width: 1px;
+		border-color: rgba(123, 108, 255, 0.6);
+	}
+
+	.epBtnTxt {
+		font-size: 12px;
+		color: #b9a6ff;
+	}
+
+	.meta {
+		position: absolute;
+		left: 0;
+		right: 0;
+		padding: 10px 16px;
+		background-color: rgba(0, 0, 0, 0.45);
+	}
+
+	.author {
+		font-size: 13px;
+		color: #b9a6ff;
+	}
+
+	.desc {
+		font-size: 13px;
+		color: #e6e8ef;
+		margin-top: 4px;
+		lines: 2;
+		text-overflow: ellipsis;
+	}
+
+	.stat {
+		font-size: 12px;
+		color: #9aa0ad;
+		margin-top: 6px;
+	}
+
+	.mask {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.6);
+		justify-content: flex-end;
+	}
+
+	.sheet {
+		background-color: #1b1a24;
+		border-top-left-radius: 16px;
+		border-top-right-radius: 16px;
+		padding-bottom: 24px;
+	}
+
+	.sheetHead {
+		flex-direction: row;
+		align-items: center;
+		justify-content: space-between;
+		padding: 16px;
+	}
+
+	.sheetTitle {
+		font-size: 16px;
+		color: #ececf4;
+		font-weight: bold;
+	}
+
+	.sheetClose {
+		font-size: 13px;
+		color: #8a8f9c;
+	}
+
+	.row {
+		flex-direction: row;
+		align-items: center;
+		padding: 12px 16px;
+	}
+
+	.icon {
+		width: 34px;
+		height: 34px;
+		line-height: 34px;
+		text-align: center;
+		border-radius: 10px;
+		background-color: #3d33a8;
+		color: #ffffff;
+		font-size: 14px;
+	}
+
+	.rowTxt {
+		flex: 1;
+		margin-left: 12px;
+	}
+
+	.rowName {
+		font-size: 15px;
+		color: #ececf4;
+	}
+
+	.rowSub {
+		font-size: 12px;
+		color: #8a8f9c;
+		margin-top: 2px;
+	}
+
+	.badge {
+		font-size: 11px;
+		color: #9aa0ad;
+		background-color: #2a2834;
+		padding: 3px 8px;
+		border-radius: 10px;
+	}
+
+	.on {
+		font-size: 16px;
+		color: #7d6bff;
+	}
+
+	/* 双击点赞爱心 */
+	.heart {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 38%;
+		align-items: center;
+	}
+
+	.heartTxt {
+		font-size: 52px;
+		color: #ff2d55;
+	}
+
+	/* 亮度 / 音量浮层 */
+	.hud {
+		position: absolute;
+		left: 60px;
+		right: 60px;
+		top: 22%;
+		background-color: rgba(0, 0, 0, 0.72);
+		border-radius: 12px;
+		padding: 10px 14px;
+	}
+
+	.hudTxt {
+		font-size: 13px;
+		color: #ffffff;
+		margin-bottom: 8px;
+		text-align: center;
+	}
+
+	.hudBar {
+		height: 5px;
+		border-radius: 3px;
+		background-color: #3a3846;
+	}
+
+	.hudFill {
+		height: 5px;
+		border-radius: 3px;
+		background-color: #7d6bff;
+	}
+
+	/* 搜索页「上次搜索」提示 */
+	.sHint {
+		flex-direction: row;
+		align-items: center;
+		padding: 10px 16px 4px 16px;
+	}
+
+	.sHintTxt {
+		flex: 1;
+		font-size: 12px;
+		color: #8a8f9c;
+	}
+
+	.sHintBtn {
+		font-size: 12px;
+		color: #cfd2dc;
+		background-color: #262233;
+		padding: 5px 12px;
+		border-radius: 12px;
+		overflow: hidden;
+	}
+
+	/* 头部搜索按钮 */
+	.btnS {
+		width: 26px;
+		height: 26px;
+		line-height: 26px;
+		text-align: center;
+		margin-left: 8px;
+		border-radius: 13px;
+		font-size: 12px;
+		color: #cfd2dc;
+		background-color: #262233;
+	}
+
+	/* 搜索面板 */
+	.hPanel {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: #0f1115;
+	}
+
+	.hTitle {
+		font-size: 16px;
+		color: #ececf4;
+		font-weight: bold;
+	}
+
+	.hSub {
+		font-size: 12px;
+		color: #7e839a;
+		margin-left: 8px;
+		
+	}
+
+	.epRow {
+		height: 40px;
+		flex-direction: row;
+		align-items: center;
+		padding-left: 18px;
+		padding-right: 18px;
+		border-bottom-width: 1px;
+		border-bottom-color: rgba(255, 255, 255, 0.05);
+	}
+
+	.epTxt {
+		flex: 1;
+		font-size: 14px;
+		color: #d6d8e4;
+	}
+
+	.epOn {
+		color: #7b6cff;
+		font-weight: bold;
+	}
+
+	.anRow {
+		flex-direction: row;
+		align-items: center;
+		height: 46px;
+		padding-left: 18px;
+		padding-right: 18px;
+		background-color: #15171e;
+	}
+
+	.anTxt {
+		flex: 1;
+		font-size: 13px;
+		color: #b8bccb;
+	}
+
+	.anSw {
+		position: relative;
+		width: 38px;
+		height: 22px;
+		border-radius: 11px;
+		background-color: #2b2f3a;
+	}
+
+	.anSwOn {
+		background-color: #6a5bff;
+	}
+
+	.anDot {
+		position: absolute;
+		top: 2px;
+		width: 18px;
+		height: 18px;
+		border-radius: 9px;
+		background-color: #ffffff;
+	}
+
+	.cMask {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: rgba(0, 0, 0, 0.55);
+		justify-content: center;
+		align-items: center;
+	}
+
+	.cBox {
+		width: 280px;
+		background-color: #1b1e26;
+		border-radius: 14px;
+		padding-top: 20px;
+		padding-bottom: 4px;
+	}
+
+	.cTitle {
+		font-size: 16px;
+		color: #ececf4;
+		font-weight: bold;
+		text-align: center;
+	}
+
+	.cMsg {
+		font-size: 13px;
+		color: #9b9db0;
+		text-align: center;
+		margin-top: 10px;
+		padding-left: 18px;
+		padding-right: 18px;
+	}
+
+	.cRow {
+		flex-direction: row;
+		margin-top: 18px;
+		border-top-width: 1px;
+		border-top-color: #2b2f3a;
+	}
+
+	.cBtn {
+		flex: 1;
+		height: 46px;
+		line-height: 46px;
+		text-align: center;
+		font-size: 15px;
+		color: #b9bccc;
+	}
+
+	.cBtnOn {
+		color: #ff5f6d;
+		font-weight: bold;
+	}
+
+	.sPanel {
+		position: absolute;
+		left: 0;
+		right: 0;
+		top: 0;
+		bottom: 0;
+		background-color: #0f1115;
+	}
+
+	.sBar {
+		flex-direction: row;
+		align-items: center;
+		padding-left: 12px;
+		padding-right: 14px;
+		padding-bottom: 10px;
+		background-color: #17151f;
+	}
+
+	.sBox {
+		flex: 1;
+		flex-direction: row;
+		align-items: center;
+		height: 40px;
+		border-radius: 20px;
+		background-color: #232030;
+		padding-left: 10px;
+		padding-right: 8px;
+	}
+
+	.sIco {
+		font-size: 12px;
+		color: #8a8f9c;
+		margin-right: 6px;
+	}
+
+	.sInput {
+		flex: 1;
+		height: 40px;
+		font-size: 14px;
+		color: #ececf4;
+	}
+
+	.sClear {
+		font-size: 13px;
+		color: #8a8f9c;
+		padding: 6px;
+	}
+
+	.sCancel {
+		font-size: 14px;
+		color: #cfd2dc;
+		margin-left: 12px;
+	}
+
+	.sTip {
+		flex: 1;
+		align-items: center;
+		justify-content: flex-start;
+		padding: 56px 40px 40px 40px;
+	}
+
+	.sTipTxt {
+		font-size: 13px;
+		color: #8a8f9c;
+		text-align: center;
+	}
+
+	.sList {
+		flex: 1;
+	}
+
+	.chips {
+		flex-direction: row;
+		flex-wrap: wrap;
+		justify-content: center;
+		margin-top: 14px;
+	}
+
+	.chip {
+		padding: 6px 12px;
+		margin: 5px;
+		border-radius: 14px;
+		font-size: 12px;
+		color: #cfd2dc;
+		background-color: #262233;
+	}
+
+	.sHead {
+		padding: 14px 16px 6px 16px;
+	}
+
+	.sHeadTxt {
+		font-size: 12px;
+		color: #8a8f9c;
+	}
+
+	.sRow {
+		flex-direction: row;
+		align-items: center;
+		padding: 8px 16px;
+	}
+
+	.sCover {
+		width: 64px;
+		height: 40px;
+		border-radius: 6px;
+		background-color: #262233;
+	}
+
+	.sCoverPh {
+		align-items: center;
+		justify-content: center;
+	}
+
+	.sCoverTxt {
+		font-size: 12px;
+		color: #8a8f9c;
+	}
+
+	.sTxt {
+		flex: 1;
+		margin-left: 10px;
+	}
+
+	.sName {
+		font-size: 14px;
+		color: #ececf4;
+	}
+
+	.sSub {
+		font-size: 12px;
+		color: #8a8f9c;
+		margin-top: 3px;
+	}
+
+	.sGo {
+		font-size: 14px;
+		color: #7d6bff;
+		margin-left: 8px;
+	}
+</style>
+
+
+
+
+
+
+
+
+
+

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 由 tools/gen-netsafe.mjs 生成，别手改 -->
+<!-- 默认禁止明文；只有内置直播台的主机允许 http，其余一律必须 https -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">107.150.60.122</domain>
+        <domain includeSubdomains="true">110.185.237.164</domain>
+        <domain includeSubdomains="true">111.59.24.227</domain>
+        <domain includeSubdomains="true">113.64.146.48</domain>
+        <domain includeSubdomains="true">120.70.60.179</domain>
+        <domain includeSubdomains="true">120.76.248.139</domain>
+        <domain includeSubdomains="true">192.151.150.154</domain>
+        <domain includeSubdomains="true">198.204.228.26</domain>
+        <domain includeSubdomains="true">221.7.175.154</domain>
+        <domain includeSubdomains="true">38.64.72.148</domain>
+        <domain includeSubdomains="true">38.75.136.137</domain>
+        <domain includeSubdomains="true">63.141.230.178</domain>
+        <domain includeSubdomains="true">ali-m-l.cztv.com</domain>
+        <domain includeSubdomains="true">hwapi.yntv.net</domain>
+        <domain includeSubdomains="true">live.zohi.tv</domain>
+        <domain includeSubdomains="true">m3u8.channel.wsrtv.com.cn</domain>
+        <domain includeSubdomains="true">play.kankanlive.com</domain>
+        <domain includeSubdomains="true">play1-qk.nmtv.cn</domain>
+        <domain includeSubdomains="true">r.jdshipin.com</domain>
+        <domain includeSubdomains="true">stream2.jlntv.cn</domain>
+        <domain includeSubdomains="true">video10.qtv.com.cn</domain>
+    </domain-config>
+</network-security-config>
